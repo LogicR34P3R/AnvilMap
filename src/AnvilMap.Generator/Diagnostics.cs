@@ -319,6 +319,14 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor ReferencedMappingExcludedFromProjection = new(
+        id: "AM040",
+        title: "Property excluded from SQL projection because its mapping is in a referenced project",
+        messageFormat: "Property '{0}' on '{1}' -> '{2}' uses a mapping generated in a referenced project ('{3}'), so it's left out of the SQL projection: that mapping's properties can't be inlined from here. The imperative mapper still maps it.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor DefaultOverridesSkipNull = new(
         id: "AM036",
         title: "[MapDefault] takes precedence over SkipNullSourceValues",

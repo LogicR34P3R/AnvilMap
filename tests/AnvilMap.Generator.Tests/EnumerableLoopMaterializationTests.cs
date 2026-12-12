@@ -237,7 +237,7 @@ public sealed class BasketDto
         basketType.GetProperty("ListItems")!.SetValue(basket, itemList);
         basketType.GetProperty("ArrayItems")!.SetValue(basket, itemArray);
 
-        var toDto = result.Assembly!.GetType("AnvilMap.GeneratedMappings")!.GetMethod("ToBasketDto", new[] { basketType });
+        var toDto = result.Assembly!.GetType(GeneratorTestHelper.MappingsClass)!.GetMethod("ToBasketDto", new[] { basketType });
         var dto = toDto!.Invoke(null, new[] { basket })!;
 
         var basketDtoType = dto.GetType();

@@ -3,10 +3,12 @@ namespace AnvilMap;
 /// <summary>
 /// DI-friendly entry point for the generated mappings, for call sites that need a single
 /// injectable service rather than calling the generated <c>To{Dest}()</c> extension methods
-/// directly (e.g. <c>services.AddSingleton&lt;IMapper, AnvilMapService&gt;()</c>).
-/// The generator emits <c>AnvilMapService</c>, which implements this interface by
-/// dispatching to the same generated mapping methods the extension-method call sites use -
-/// there is no separate runtime configuration, reflection, or setup step involved.
+/// directly (<c>services.AddAnvilMap()</c>, or
+/// <c>services.AddSingleton&lt;IMapper, AnvilMapService&gt;()</c>). The generator emits an
+/// internal <c>AnvilMapService</c> in each project, which implements this interface by
+/// dispatching to the same generated mapping methods the extension-method call sites use, in that
+/// project and every project it references - there is no separate runtime configuration,
+/// reflection, or setup step involved.
 /// </summary>
 public interface IMapper
 {

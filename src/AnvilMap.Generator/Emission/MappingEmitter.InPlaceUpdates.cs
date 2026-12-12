@@ -34,6 +34,8 @@ internal static partial class MappingEmitter
                 {
                     var reason = !mapping.SupportsUpdateInPlace
                         ? $"'{mapping.Source.DisplayName}' -> '{mapping.Destination.DisplayName}' itself has no two-argument overload, so there's never an existing collection to update"
+                        : property.ReferencedMapping is { SupportsUpdateInPlace: false }
+                            ? $"the element mapping '{property.ElementSourceType!.DisplayName}' -> '{property.ElementDestinationType!.DisplayName}' from a referenced project has no two-argument overload to update existing items with ({NoTwoArgOverloadCauses})"
                         : FindTarget(byPair, property.ElementSourceType!, property.ElementDestinationType!) is { SupportsUpdateInPlace: false } element
                             ? $"the element mapping '{element.Source.DisplayName}' -> '{element.Destination.DisplayName}' has no two-argument overload to update existing items with ({NoTwoArgOverloadCauses})"
                             : null;
@@ -48,18 +50,19 @@ internal static partial class MappingEmitter
                 if (property.UpdateNestedInPlace)
                 {
                     var nested = FindTarget(byPair, property.SourceType, property.DestinationType);
+                    var supportsUpdateInPlace = property.ReferencedMapping?.SupportsUpdateInPlace ?? nested?.SupportsUpdateInPlace;
 
-                    if (nested is { SupportsUpdateInPlace: false })
+                    if (supportsUpdateInPlace == false)
                     {
                         Report(
                             Diagnostics.NestedUpdateInPlaceNotApplicable,
                             mapping,
                             property,
-                            $"the nested mapping '{nested.Source.DisplayName}' -> '{nested.Destination.DisplayName}' has no two-argument overload to update the existing instance with ({NoTwoArgOverloadCauses})",
+                            $"the nested mapping '{property.SourceType.DisplayName}' -> '{property.DestinationType.DisplayName}' has no two-argument overload to update the existing instance with ({NoTwoArgOverloadCauses})",
                             report);
                     }
 
-                    if (nested is not { SupportsUpdateInPlace: true })
+                    if (supportsUpdateInPlace != true)
                     {
                         validated = validated with { UpdateNestedInPlace = false };
                     }

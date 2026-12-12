@@ -52,4 +52,6 @@ internal sealed record PropertyMappingModel(
     // Set only for Kind == Converted with [MapUsing(ProjectUsing = ...)] - called by the projection instead.
     string? ProjectionConverterMethodName = null,
     // Set only with [MapCondition(IncludeInProjection = true)] and an inlinable one-arg condition.
-    string? InlinedConditionProjectionTemplate = null);
+    string? InlinedConditionProjectionTemplate = null,
+    // Set only for Kind == Nested/Enumerable when the called mapping was generated in a referenced project.
+    ReferencedMapping? ReferencedMapping = null);

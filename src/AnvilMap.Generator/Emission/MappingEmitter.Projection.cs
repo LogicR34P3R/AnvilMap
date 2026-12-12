@@ -16,6 +16,7 @@ internal static partial class MappingEmitter
         Dictionary<(string Source, string Destination), MappingModel> byPair,
         HashSet<(string Source, string Destination)> mappingsWithOrphanedNestedReference,
         List<string> projectionFieldInitializers,
+        List<(string Type, string Name)> projectionFields,
         HashSet<string> destinationTypesUsingBind,
         bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
@@ -77,6 +78,7 @@ internal static partial class MappingEmitter
         writer.WriteLine();
 
         projectionFieldInitializers.Add($"{fieldName} = source => {body};");
+        projectionFields.Add(($"Expression<Func<{source}, {destination}>>", fieldName));
     }
 
     private static string? BuildProjectionInitializer(
@@ -137,6 +139,20 @@ internal static partial class MappingEmitter
                     property.DestinationPropertyName,
                     mapping.Source.DisplayName,
                     mapping.Destination.DisplayName));
+                continue;
+            }
+
+            // A referenced project's mapping is a compiled method; its property list isn't visible
+            // here to inline as a nested initializer.
+            if (property.ReferencedMapping is not null)
+            {
+                report?.Invoke(Diagnostic.Create(
+                    Diagnostics.ReferencedMappingExcludedFromProjection,
+                    Location.None,
+                    property.DestinationPropertyName,
+                    mapping.Source.DisplayName,
+                    mapping.Destination.DisplayName,
+                    property.ReferencedMapping.MappingsClass.Replace("global::", "")));
                 continue;
             }
 

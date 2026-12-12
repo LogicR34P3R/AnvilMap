@@ -156,7 +156,7 @@ public sealed class UserDto
         personType.GetProperty("Tags")!.SetValue(person, new List<int> { 1, 2, 3 });
         personType.GetProperty("Addresses")!.SetValue(person, addressList);
 
-        var toDto = result.Assembly!.GetType("AnvilMap.GeneratedMappings")!
+        var toDto = result.Assembly!.GetType(GeneratorTestHelper.MappingsClass)!
             .GetMethod("ToPersonDto", new[] { personType });
         var dto = toDto!.Invoke(null, new[] { person })!;
 

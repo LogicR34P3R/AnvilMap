@@ -54,10 +54,29 @@ All notable changes to this project are documented here. Format based on
   conditions that can't be projected (they take the destination or context, or can't be inlined).
 - **Configuration classes with `[MapBetween(typeof(Source), typeof(Destination))]`.** One mapping
   pair per class, for types that can't carry mapping attributes themselves. Companion attributes
-  and converter/condition methods live on the class, and the generated methods stay on
-  `GeneratedMappings`. New `[MapIgnoreProperty(typeof(Dest), nameof(Dest.Prop))]` ignores a
+  and converter/condition methods live on the class, and the generated methods are the same as
+  for `[MapTo]`. New `[MapIgnoreProperty(typeof(Dest), nameof(Dest.Prop))]` ignores a
   destination property from the declaring type (it also works next to `[MapTo]`/`[MapFrom]`), with
   warning AM039 for a name the destination doesn't have.
+- **Multi-project solutions.** Each project's mapping methods now live on its own public
+  `AnvilMap.GeneratedMappings_{Assembly}` class, so several projects can declare mappings without
+  their generated types colliding (CS0436 before). A nested or element property can use a
+  mapping generated in a referenced project (left out of SQL projections, with new Info AM040).
+  The dispatcher and `IMapper` in each project cover its own mappings and those of every project
+  it references, including a project with no mappings of its own.
+- **`services.AddAnvilMap()`**, emitted when the project references
+  `Microsoft.Extensions.DependencyInjection.Abstractions`. It registers `AnvilMapService` as the
+  singleton `IMapper` (`TryAdd`, so a second call or an existing registration wins).
+
+### Changed
+
+- **`GeneratedMappings` and `AnvilMapService` are now `internal`**, and the `To{Dest}()`,
+  `ProjectTo{Dest}()` and projection-field members moved to `GeneratedMappings_{Assembly}`.
+  Extension-method calls, `GeneratedMappings.Map(...)`, `GeneratedMappings.{X}To{Y}Projection`
+  and `new AnvilMapService()` keep compiling within the declaring project. What breaks: naming
+  `AnvilMapService` from another project (use `IMapper` or `AddAnvilMap()` there), calling an
+  extension method in static form (`GeneratedMappings.ToUserDto(user)`), and reflection on
+  `AnvilMap.GeneratedMappings` for the `To{Dest}()` methods.
 
 ### Fixed
 

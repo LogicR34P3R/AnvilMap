@@ -15,4 +15,6 @@ internal static class GeneratorConstants
     public const string MapCollectionKeyAttribute = "AnvilMap.MapCollectionKeyAttribute";
     public const string MapBetweenAttribute = "AnvilMap.MapBetweenAttribute";
     public const string MapIgnorePropertyAttribute = "AnvilMap.MapIgnorePropertyAttribute";
+    public const string GeneratedMappingsAttribute = "AnvilMap.GeneratedMappingsAttribute";
+    public const string MappingsClassPrefix = "GeneratedMappings_";
 }

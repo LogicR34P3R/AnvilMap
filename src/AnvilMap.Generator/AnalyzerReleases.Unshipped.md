@@ -14,3 +14,4 @@ AM036 | AnvilMap | Info | [MapDefault] takes precedence over SkipNullSourceValue
 AM037 | AnvilMap | Warning | [MapCondition] IncludeInProjection couldn't be applied
 AM038 | AnvilMap | Error | Converter or condition method isn't accessible from generated code
 AM039 | AnvilMap | Warning | [MapIgnoreProperty] names a property that doesn't exist
+AM040 | AnvilMap | Info | Property excluded from SQL projection because its mapping is in a referenced project

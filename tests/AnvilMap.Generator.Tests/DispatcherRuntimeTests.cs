@@ -38,7 +38,7 @@ public sealed class UserDto
         var (userType, userDtoType) = GetSampleTypes(result.Assembly!);
         var user = CreateUser(userType, id: 42, name: "Ada");
 
-        var mapMethod = GetMappingsType(result.Assembly!)
+        var mapMethod = GetDispatcherType(result.Assembly!)
             .GetMethod("Map", genericParameterCount: 1, new[] { typeof(object) })!
             .MakeGenericMethod(userDtoType);
 
@@ -56,7 +56,7 @@ public sealed class UserDto
 
         var (_, userDtoType) = GetSampleTypes(result.Assembly!);
 
-        var mapMethod = GetMappingsType(result.Assembly!)
+        var mapMethod = GetDispatcherType(result.Assembly!)
             .GetMethod("Map", genericParameterCount: 1, new[] { typeof(object) })!
             .MakeGenericMethod(userDtoType);
 
@@ -72,7 +72,7 @@ public sealed class UserDto
 
         var (_, userDtoType) = GetSampleTypes(result.Assembly!);
 
-        var mapMethod = GetMappingsType(result.Assembly!)
+        var mapMethod = GetDispatcherType(result.Assembly!)
             .GetMethod("Map", genericParameterCount: 1, new[] { typeof(object) })!
             .MakeGenericMethod(userDtoType);
 
@@ -90,7 +90,7 @@ public sealed class UserDto
         var user = CreateUser(userType, id: 7, name: "Grace");
         var existingDto = Activator.CreateInstance(userDtoType)!;
 
-        var mapIntoMethod = GetMappingsType(result.Assembly!)
+        var mapIntoMethod = GetDispatcherType(result.Assembly!)
             .GetMethod(
                 "Map",
                 genericParameterCount: 2,
@@ -244,7 +244,7 @@ public sealed record UserDto
         var (userType, userDtoType) = GetSampleTypes(result.Assembly!);
         var user = CreateUser(userType, id: 5, name: "Grace");
 
-        var mapMethod = GetMappingsType(result.Assembly!)
+        var mapMethod = GetDispatcherType(result.Assembly!)
             .GetMethod("Map", genericParameterCount: 1, new[] { typeof(object) })!
             .MakeGenericMethod(userDtoType);
 
@@ -283,7 +283,7 @@ public sealed record UserDto
         var user = CreateUser(userType, id: 1, name: "X");
         var existingDto = Activator.CreateInstance(userDtoType)!;
 
-        var mapIntoMethod = GetMappingsType(result.Assembly!)
+        var mapIntoMethod = GetDispatcherType(result.Assembly!)
             .GetMethod(
                 "Map",
                 genericParameterCount: 2,
@@ -1218,6 +1218,9 @@ public sealed class UserDto
     }
 
     private static Type GetMappingsType(Assembly assembly)
+        => assembly.GetType(GeneratorTestHelper.MappingsClass)!;
+
+    private static Type GetDispatcherType(Assembly assembly)
         => assembly.GetType("AnvilMap.GeneratedMappings")!;
 
     private static (Type UserType, Type UserDtoType) GetSampleTypes(Assembly assembly)

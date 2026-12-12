@@ -65,7 +65,10 @@ dotnet add package AnvilMap.Generator
 
 That's the only package to add — it pulls in `AnvilMap.Abstractions` (the attributes and
 `IMapper`) automatically, and the IDE code fixes ship bundled inside it too. Add it to whichever
-project contains your `[MapTo]`/`[MapFrom]`-annotated types.
+project contains your `[MapTo]`/`[MapFrom]`/`[MapBetween]`-annotated types. Several projects in a
+solution can each declare mappings; register `IMapper` once in the composition root with
+`services.AddAnvilMap()` and it covers all of them (see USAGE.md's
+**[Multi-project solutions](USAGE.md#multi-project-solutions)**).
 
 ## Quick start
 
@@ -209,7 +212,7 @@ reasoning and measured numbers.
 
 ## Project layout
 
-- `src/AnvilMap.Abstractions` — attributes (`MapTo`, `MapFrom`, `MapProperty`, `MapIgnore`, `MapCondition`, `MapUsing`, `MapDefault`, `MapInclude`) and the `IMapper` interface.
+- `src/AnvilMap.Abstractions` — attributes (`MapTo`, `MapFrom`, `MapBetween`, `MapProperty`, `MapIgnore`, `MapIgnoreProperty`, `MapCondition`, `MapUsing`, `MapDefault`, `MapInclude`, `MapCollectionKey`) and the `IMapper` interface.
 - `src/AnvilMap.Generator` — the incremental source generator.
 - `src/AnvilMap.CodeFixes` — IDE code fixes for the diagnostics that have an unambiguous mechanical fix (`AM001` — add `[MapIgnore]`; `AM004`/`AM009` — generate a stub method).
 - `src/AnvilMap.CodeFixContracts` — the small `StubMethodDiagnosticProperties` contract shared between the generator (reports AM004/AM009) and the code fix above (reads them back), instead of a hand-matched, string-keyed dictionary on both ends.

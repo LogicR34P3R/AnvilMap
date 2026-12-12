@@ -4,8 +4,8 @@ namespace AnvilMap;
 /// Declares a mapping from <see cref="SourceType"/> to <see cref="DestinationType"/> on a separate
 /// configuration class, for types that can't or shouldn't carry mapping attributes themselves
 /// (types in projects that mustn't reference each other, generated types, or mappings grouped by
-/// feature). Generates exactly what <see cref="MapToAttribute"/> on the source type would, on
-/// <c>GeneratedMappings</c>.
+/// feature). Generates exactly what <see cref="MapToAttribute"/> on the source type would, in the
+/// same generated class.
 /// </summary>
 /// <remarks>
 /// One mapping pair per class. Companion attributes

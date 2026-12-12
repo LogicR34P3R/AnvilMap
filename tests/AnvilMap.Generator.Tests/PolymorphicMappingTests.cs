@@ -143,7 +143,7 @@ public class DogDto : AnimalDto { public DogDto? Parent { get; set; } }
         catType.GetProperty("Name")!.SetValue(cat, "Whiskers");
         catType.GetProperty("IsIndoor")!.SetValue(cat, true);
 
-        var toAnimalDto = result.Assembly!.GetType("AnvilMap.GeneratedMappings")!
+        var toAnimalDto = result.Assembly!.GetType(GeneratorTestHelper.MappingsClass)!
             .GetMethod("ToAnimalDto", new[] { animalType });
 
         var dogResult = toAnimalDto!.Invoke(null, new[] { dog });
@@ -169,7 +169,7 @@ public class DogDto : AnimalDto { public DogDto? Parent { get; set; } }
         var animal = Activator.CreateInstance(animalType)!;
         animalType.GetProperty("Name")!.SetValue(animal, "Generic");
 
-        var toAnimalDto = result.Assembly!.GetType("AnvilMap.GeneratedMappings")!
+        var toAnimalDto = result.Assembly!.GetType(GeneratorTestHelper.MappingsClass)!
             .GetMethod("ToAnimalDto", new[] { animalType });
 
         var animalResult = toAnimalDto!.Invoke(null, new[] { animal });
@@ -605,7 +605,7 @@ public sealed class DogDto : AnimalDto
         var dog = Activator.CreateInstance(dogType)!;
         dogType.GetProperty("Breed")!.SetValue(dog, "Poodle");
 
-        var toAnimalDto = result.Assembly!.GetType("AnvilMap.GeneratedMappings")!
+        var toAnimalDto = result.Assembly!.GetType(GeneratorTestHelper.MappingsClass)!
             .GetMethod("ToAnimalDto", new[] { result.Assembly!.GetType("Sample.Animal")! });
         var dogResult = toAnimalDto!.Invoke(null, new[] { dog });
 

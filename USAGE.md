@@ -89,9 +89,12 @@ attributes behave when placed on the DTO this way instead of on the source.
 
 ## What gets generated
 
-For every `[MapTo(typeof(Dest))]` declaration, the generator emits into a single
-`AnvilMap.GeneratedMappings` static class (one file for the whole project, regenerated on
-every build):
+For every `[MapTo(typeof(Dest))]` declaration, the generator emits into one file for the whole
+project, regenerated on every build. The mapping methods go on a public static class named after
+the project's assembly, `AnvilMap.GeneratedMappings_{Assembly}` (for example
+`GeneratedMappings_MyApp_Domain`). You never need its name, since they're extension methods. The
+dispatcher and the DI service are `internal`, so every project gets its own without them
+colliding:
 
 | What | Signature | Use it for |
 |---|---|---|
@@ -99,8 +102,9 @@ every build):
 | Imperative mapper (populate) | `Dest To{Dest}(this Source source, Dest destination)` | Map into an object you already have (e.g. an EF Core entity you're updating). Omitted if `Dest` has `init`-only properties — see "Init-only and record destinations" below. |
 | Projection expression | `Expression<Func<Source, Dest>> {Source}To{Dest}Projection` | A real expression tree, built only from object initializers — no method calls — so it's translatable by any LINQ provider, including EF Core. Qualified by both the source and destination name, since a destination can have more than one source (multiple `[MapFrom]`). |
 | Projection extension | `IQueryable<Dest> ProjectTo{Dest}(this IQueryable<Source> source)` | `dbContext.Users.ProjectToUserDto()` — applies the expression above to a query. Only the columns you actually mapped are selected; nothing else comes back from the database. |
-| Generic dispatcher | `TDest Map<TDest>(object source)` / `Map<TSource,TDest>(TSource source)` / `Map<TSource,TDest>(TSource source, TDest destination)` | Type-erased mapping by runtime type, backed by a `FrozenDictionary` lookup — not a chain of `if`/`is` checks. Useful for generic infrastructure code that doesn't know the concrete types at compile time. On C# 14, a call to the two-type-argument overloads written directly (not through `IMapper`) with both types statically known gets an automatic, faster path — see "Interceptor-based dispatch" below. |
-| DI service | `AnvilMapService : IMapper` | Wraps the dispatcher above behind an injectable interface. |
+| Generic dispatcher (`GeneratedMappings`, internal) | `TDest Map<TDest>(object source)` / `Map<TSource,TDest>(TSource source)` / `Map<TSource,TDest>(TSource source, TDest destination)` | Type-erased mapping by runtime type, backed by a `FrozenDictionary` lookup — not a chain of `if`/`is` checks. Useful for generic infrastructure code that doesn't know the concrete types at compile time. On C# 14, a call to the two-type-argument overloads written directly (not through `IMapper`) with both types statically known gets an automatic, faster path — see "Interceptor-based dispatch" below. |
+| DI service (internal) | `AnvilMapService : IMapper` | Wraps the dispatcher above behind an injectable interface. |
+| DI registration | `IServiceCollection AddAnvilMap(this IServiceCollection services)` | Registers `AnvilMapService` as the singleton `IMapper`. Only emitted when the project references `Microsoft.Extensions.DependencyInjection.Abstractions`. |
 
 Every one of these is produced by a Roslyn incremental source generator at build time — nothing
 runs at your app's startup to build a configuration, and there's no reflection at runtime. The
@@ -119,8 +123,9 @@ UserDto dto = user.ToUserDto();
 directly:
 
 ```csharp
-// Startup/composition root
-services.AddSingleton<IMapper, AnvilMapService>();
+// Startup/composition root (or services.AddSingleton<IMapper, AnvilMapService>() without
+// Microsoft.Extensions.DependencyInjection)
+services.AddAnvilMap();
 
 // Wherever you need it
 public sealed class UserService(IMapper mapper)
@@ -406,7 +411,8 @@ internal static class DialplanMap
 
 This generates exactly what `[MapTo(typeof(DialplanDto))]` on `Dialplan` would:
 `dialplan.ToDialplanDto()`, `ProjectToDialplanDto()`, and the dispatcher and `IMapper` entries,
-all still on `GeneratedMappings`. Call sites don't depend on where a mapping was declared.
+all generated in the same place as for `[MapTo]`. Call sites don't depend on where a mapping was
+declared.
 
 - **One mapping pair per class.** Every companion attribute (`[MapProperty]`, `[MapUsing]`,
   `[MapCondition]`, `[MapDefault]`, `[MapInclude]`, `[MapCollectionKey]`) names the destination
@@ -427,7 +433,7 @@ all still on `GeneratedMappings`. Call sites don't depend on where a mapping was
   ```
 
 - **Converter and condition methods are looked up on the configuration class**, and the
-  generated code calls them from `GeneratedMappings`, so they (and every class containing them)
+  generated code calls them from its own class, so they (and every class containing them)
   must be `internal` or `public`. A `private` one is reported as `AM038` and the property is
   skipped. The same rule applies to methods on a `[MapTo]`/`[MapFrom]` type.
 - **`[MapIgnoreProperty(typeof(Dest), nameof(Dest.Prop))]`** replaces `[MapIgnore]`, which has
@@ -1031,6 +1037,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM037 | Warning | A `[MapCondition]` sets `IncludeInProjection`, but its method takes the destination or the mapping context, or its body can't be inlined — the property is left out of the projection (`AM005`). |
 | AM038 | Error | A `[MapUsing]` or `[MapCondition]` method, or a type containing it, is `private` or `protected`, so generated code can't call it — the property is skipped. Make it `internal` or `public`. |
 | AM039 | Warning | A `[MapIgnoreProperty]` names a property the destination doesn't have. |
+| AM040 | Info | A nested or element property uses a mapping generated in a referenced project, so it was left out of the SQL projection (the imperative mapper still maps it). |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.
@@ -1050,6 +1057,33 @@ dotnet_diagnostic.AM019.severity = none
 `severity` accepts `error`, `warning`, `suggestion`, `silent`, or `none` (fully disabled). This is
 standard `.editorconfig`/Roslyn behavior, not anything AnvilMap-specific — the same syntax works
 for any analyzer's diagnostics, `AMxxx` or otherwise.
+
+## Multi-project solutions
+
+Every project that declares mappings gets its own generated class, so a solution can declare
+mappings in several projects, for example a domain library and the web app that references it.
+
+- **Extension methods work across projects.** Code in the app can call `address.ToAddressDto()`
+  even when that mapping is declared in a referenced library.
+- **Nested properties and collection elements can use a referenced project's mapping.** If the
+  library declares `Address → AddressDto`, the app's `User → UserDto` maps
+  `User.HomeAddress → UserDto.HomeAddress` and `List<Address> → List<AddressDto>` by calling the
+  library's generated method. `UpdateNestedInPlace` and `[MapCollectionKey]` work too, when the
+  library's mapping has a two-argument overload.
+- **But not in SQL projections, yet.** The library's mapping is compiled code, so its property
+  list can't be inlined into the app's `ProjectTo{Dest}()`. The property is left out of the
+  projection and reported as `AM040` (Info). If you need it in the projection, declare that
+  mapping in the project that does the projecting.
+- **The dispatcher, `IMapper` and `AddAnvilMap()` in a project cover its own mappings and those
+  of every project it references**, so register `IMapper` once in the composition root. A project
+  that references mapping projects but declares none of its own still gets a dispatcher and
+  `AnvilMapService` for them.
+- `GeneratedMappings` and `AnvilMapService` are `internal`, so another project can't name your
+  `AnvilMapService` type directly. Pass it around as `IMapper` instead. (With `InternalsVisibleTo`
+  between two projects that both declare mappings, each sees the other's internal copies: you get a
+  CS0436 warning, and `AddAnvilMap()` becomes ambiguous, so register `AnvilMapService` directly.)
+- A mapping that takes a [mapping context](#passing-a-mapping-context) isn't used for a
+  referenced project's nested properties; declare it in the referencing project instead.
 
 ## Native AOT
 

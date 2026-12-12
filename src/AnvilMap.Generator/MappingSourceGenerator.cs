@@ -85,15 +85,19 @@ public sealed class MappingSourceGenerator : IIncrementalGenerator
         {
             var ((compilation, allDeclarations), interceptedCallSites) = combinedPair;
 
-            if (allDeclarations.IsDefaultOrEmpty)
+            var referenced = ReferencedMappings.From(compilation);
+
+            // A project with no mappings of its own still gets a dispatcher and IMapper when it
+            // references projects that have some, so the composition root covers them.
+            if (allDeclarations.IsDefaultOrEmpty && referenced.Classes.Count == 0)
             {
                 return;
             }
 
             // Stage 2 - graph construction: every declaration (plus its reverse, if declared)
             // goes into one MappingGraph before resolution starts.
-            var graph = new MappingGraph();
-            foreach (var declaration in allDeclarations)
+            var graph = new MappingGraph(referenced);
+            foreach (var declaration in allDeclarations.IsDefault ? ImmutableArray<MappingDeclaration>.Empty : allDeclarations)
             {
                 graph.Add(declaration, spc.ReportDiagnostic);
             }
@@ -142,10 +146,27 @@ public sealed class MappingSourceGenerator : IIncrementalGenerator
             var canSuppressTrimWarnings =
                 compilation.GetTypeByMetadataName("System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute") is not null;
 
-            var capabilities = new ConsumerCapabilities(canUseFrozenDictionary, useNullableReferenceTypes, useCSharp14, canSuppressTrimWarnings);
+            var canMarkGeneratedMappings =
+                compilation.GetTypeByMetadataName(GeneratorConstants.GeneratedMappingsAttribute) is not null;
+
+            var canEmitServiceCollectionExtension =
+                compilation.GetTypeByMetadataName("Microsoft.Extensions.DependencyInjection.IServiceCollection") is not null &&
+                compilation.GetTypeByMetadataName("Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions") is not null;
+
+            var capabilities = new ConsumerCapabilities(
+                canUseFrozenDictionary,
+                useNullableReferenceTypes,
+                useCSharp14,
+                canSuppressTrimWarnings,
+                canMarkGeneratedMappings,
+                canEmitServiceCollectionExtension);
+
+            var typeNames = new GeneratedTypeNames(
+                ReferencedMappings.MappingsClassName(compilation.AssemblyName),
+                referenced.Classes);
 
             // Stage 4 - emission: one generated file for the whole compilation.
-            var source = MappingEmitter.Emit(models, capabilities, interceptedCallSites, spc.ReportDiagnostic);
+            var source = MappingEmitter.Emit(models, capabilities, interceptedCallSites, typeNames, spc.ReportDiagnostic);
             spc.AddSource("GeneratedMappings.g.cs", source);
         });
     }

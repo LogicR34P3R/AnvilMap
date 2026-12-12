@@ -430,6 +430,8 @@ internal static partial class MappingResolver
             }
         }
 
+        MarkReferencedMappings(graph, properties);
+
         var hasParameterlessConstructor = destination.InstanceConstructors
             .Any(c => c.Parameters.Length == 0);
 

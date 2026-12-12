@@ -1,0 +1,87 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using Microsoft.CodeAnalysis;
+
+namespace AnvilMap.Generator;
+
+internal sealed record ReferencedMapping(string MappingsClass, bool SupportsUpdateInPlace);
+
+// The mappings other projects generated, read from their [GeneratedMappings]-marked classes, so
+// this project can call them for nested properties and chain to their dispatcher tables.
+internal sealed class ReferencedMappings
+{
+    public static readonly ReferencedMappings None = new(new List<string>(), new Dictionary<(string, string), ReferencedMapping>());
+
+    private readonly Dictionary<(string Source, string Destination), ReferencedMapping> _mappings;
+
+    private ReferencedMappings(List<string> classes, Dictionary<(string, string), ReferencedMapping> mappings)
+    {
+        Classes = classes;
+        _mappings = mappings;
+    }
+
+    // Fully qualified, in assembly-name order so the generated dispatcher is deterministic.
+    public IReadOnlyList<string> Classes { get; }
+
+    public bool TryGet(string source, string destination, out ReferencedMapping mapping)
+        => _mappings.TryGetValue((source, destination), out mapping!);
+
+    public static string MappingsClassName(string? assemblyName)
+    {
+        var builder = new StringBuilder(GeneratorConstants.MappingsClassPrefix);
+
+        foreach (var c in assemblyName ?? "")
+        {
+            builder.Append(char.IsLetterOrDigit(c) || c == '_' ? c : '_');
+        }
+
+        return builder.ToString();
+    }
+
+    public static ReferencedMappings From(Compilation compilation)
+    {
+        var classes = new List<string>();
+        var mappings = new Dictionary<(string, string), ReferencedMapping>();
+
+        foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols.OrderBy(a => a.Name, System.StringComparer.Ordinal))
+        {
+            var mappingsClass = assembly.GetTypeByMetadataName("AnvilMap." + MappingsClassName(assembly.Name));
+
+            if (mappingsClass is not { IsStatic: true, DeclaredAccessibility: Accessibility.Public } ||
+                !mappingsClass.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.GeneratedMappingsAttribute))
+            {
+                continue;
+            }
+
+            var className = TypeModel.From(mappingsClass).FullyQualifiedName;
+            classes.Add(className);
+
+            var methods = mappingsClass.GetMembers()
+                .OfType<IMethodSymbol>()
+                .Where(m => m is { IsExtensionMethod: true, DeclaredAccessibility: Accessibility.Public } &&
+                            m.Name.StartsWith("To", System.StringComparison.Ordinal) &&
+                            m.ReturnType is INamedTypeSymbol &&
+                            m.Name == "To" + m.ReturnType.Name)
+                .ToList();
+
+            foreach (var method in methods.Where(m => m.Parameters.Length == 1))
+            {
+                var source = method.Parameters[0].Type;
+                var supportsUpdateInPlace = methods.Any(m =>
+                    m.Parameters.Length == 2 &&
+                    SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source) &&
+                    SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, method.ReturnType));
+
+                var key = (TypeModel.From(source).FullyQualifiedName, TypeModel.From(method.ReturnType).FullyQualifiedName);
+
+                if (!mappings.ContainsKey(key))
+                {
+                    mappings[key] = new ReferencedMapping(className, supportsUpdateInPlace);
+                }
+            }
+        }
+
+        return classes.Count == 0 ? None : new ReferencedMappings(classes, mappings);
+    }
+}
