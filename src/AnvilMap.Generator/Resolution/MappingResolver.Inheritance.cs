@@ -11,7 +11,7 @@ internal static partial class MappingResolver
         public Dictionary<string, string> Properties { get; } = new();
         public Dictionary<string, ExplicitConditionMapping> Conditions { get; } = new();
         public Dictionary<string, ExplicitConverterMapping> Converters { get; } = new();
-        public Dictionary<string, string> Defaults { get; } = new();
+        public Dictionary<string, string?> Defaults { get; } = new();
         public Dictionary<string, ExplicitCollectionKeyMapping> CollectionKeys { get; } = new();
         public Dictionary<string, string> Ignores { get; } = new();
 
