@@ -1,5 +1,3 @@
-using AnvilMap;
-
 namespace AnvilMap.ProjectionTranslationTests;
 
 [MapTo(typeof(AnimalDto))]
