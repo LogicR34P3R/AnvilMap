@@ -1,3 +1,3 @@
 namespace AnvilMap.Generator;
 
-internal sealed record PolymorphicIncludeModel(TypeModel DerivedSource, TypeModel DerivedDestination);
+internal sealed record PolymorphicIncludeModel(TypeModel DerivedSource, TypeModel DerivedDestination, bool PassContext = false, int SourceDepth = 0);

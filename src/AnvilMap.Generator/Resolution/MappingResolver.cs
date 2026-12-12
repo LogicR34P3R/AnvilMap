@@ -22,30 +22,22 @@ internal static partial class MappingResolver
         var source = declaration.SourceSymbol;
         var destination = declaration.DestinationSymbol;
 
-        // GroupBy+Last, not ToDictionary: two attributes of the same kind naming the same
-        // destination property (AllowMultiple = true on all four) would otherwise throw
-        // ArgumentException ("duplicate key") and crash the *entire* generator run for every
-        // mapping in the compilation, not just this one. Last-declared wins instead - and
-        // ReportDuplicates (AM017) flags the ambiguity rather than resolving it silently.
-        var explicitPropertiesGrouped = declaration.ExplicitProperties.GroupBy(x => x.DestinationProperty).ToArray();
-        ReportDuplicates(explicitPropertiesGrouped, "[MapProperty]", declaration.MethodHostSymbol, destination, report);
-        var explicitMappings = explicitPropertiesGrouped
-            .ToDictionary(g => g.Key, g => g.Last().SourceProperty);
+        // AllowMultiple attributes naming the same destination property: last-declared wins
+        // (see BuildExplicitConfiguration) and AM017 flags the ambiguity.
+        ReportDuplicates(declaration.ExplicitProperties.GroupBy(x => x.DestinationProperty).ToArray(), "[MapProperty]", declaration.MethodHostSymbol, destination, report);
+        ReportDuplicates(declaration.ExplicitConditions.GroupBy(x => x.DestinationProperty).ToArray(), "[MapCondition]", declaration.MethodHostSymbol, destination, report);
+        ReportDuplicates(declaration.ExplicitConverters.GroupBy(x => x.DestinationProperty).ToArray(), "[MapUsing]", declaration.MethodHostSymbol, destination, report);
+        ReportDuplicates(declaration.ExplicitDefaults.GroupBy(x => x.DestinationProperty).ToArray(), "[MapDefault]", declaration.MethodHostSymbol, destination, report);
+        ReportDuplicates((declaration.ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>()).GroupBy(x => x.DestinationProperty).ToArray(), "[MapCollectionKey]", declaration.MethodHostSymbol, destination, report);
+        ReportDuplicates((declaration.ExplicitIgnores ?? Array.Empty<string>()).GroupBy(x => x).ToArray(), "[MapIgnoreProperty]", declaration.MethodHostSymbol, destination, report);
 
-        var explicitConditionsGrouped = declaration.ExplicitConditions.GroupBy(x => x.DestinationProperty).ToArray();
-        ReportDuplicates(explicitConditionsGrouped, "[MapCondition]", declaration.MethodHostSymbol, destination, report);
-        var explicitConditions = explicitConditionsGrouped
-            .ToDictionary(g => g.Key, g => g.Last().ConditionMethodName);
-
-        var explicitConvertersGrouped = declaration.ExplicitConverters.GroupBy(x => x.DestinationProperty).ToArray();
-        ReportDuplicates(explicitConvertersGrouped, "[MapUsing]", declaration.MethodHostSymbol, destination, report);
-        var explicitConverters = explicitConvertersGrouped
-            .ToDictionary(g => g.Key, g => g.Last());
-
-        var explicitDefaultsGrouped = declaration.ExplicitDefaults.GroupBy(x => x.DestinationProperty).ToArray();
-        ReportDuplicates(explicitDefaultsGrouped, "[MapDefault]", declaration.MethodHostSymbol, destination, report);
-        var explicitDefaults = explicitDefaultsGrouped
-            .ToDictionary(g => g.Key, g => g.Last().DefaultValueLiteral);
+        var configuration = BuildExplicitConfiguration(graph, declaration);
+        var explicitMappings = configuration.Properties;
+        var explicitConditions = configuration.Conditions;
+        var explicitConverters = configuration.Converters;
+        var explicitDefaults = configuration.Defaults;
+        var explicitCollectionKeys = configuration.CollectionKeys;
+        var visitedDestinationProperties = new HashSet<string>();
 
         // Write-only properties (no getter) can't be a mapping source, so excluded here.
         // GetInstanceProperties (not source.GetMembers() directly) also picks up properties
@@ -67,6 +59,9 @@ internal static partial class MappingResolver
                 continue;
             }
 
+            visitedDestinationProperties.Add(destinationProperty.Name);
+            var owner = configuration.OwnerOf(destinationProperty.Name, declaration);
+
             var mapIgnoreAttributes = destinationProperty.GetAttributes()
                 .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIgnoreAttribute)
                 .ToArray();
@@ -75,10 +70,11 @@ internal static partial class MappingResolver
             // scopes the exclusion to mappings whose source is that exact type, so the same
             // property can be ignored for one source and still mapped normally for another
             // (repeat the attribute once per source to ignore).
-            if (mapIgnoreAttributes.Any(a =>
+            if (configuration.Ignores.ContainsKey(destinationProperty.Name) ||
+                mapIgnoreAttributes.Any(a =>
                 a.ConstructorArguments.Length == 0 ||
                 (a.ConstructorArguments[0].Value is INamedTypeSymbol ignoredSource &&
-                    SymbolEqualityComparer.Default.Equals(ignoredSource, source))))
+                    (SymbolEqualityComparer.Default.Equals(ignoredSource, source) || configuration.IgnoresForInheritedSource(destinationProperty.Name, ignoredSource)))))
             {
                 // The property is always skipped below regardless, but any of these four
                 // per-property overrides configured against it for this exact mapping would
@@ -106,6 +102,11 @@ internal static partial class MappingResolver
                     deadOverrides.Add("[MapProperty]");
                 }
 
+                if (explicitCollectionKeys.ContainsKey(destinationProperty.Name))
+                {
+                    deadOverrides.Add("[MapCollectionKey]");
+                }
+
                 if (deadOverrides.Count > 0)
                 {
                     report?.Invoke(Diagnostic.Create(
@@ -122,7 +123,12 @@ internal static partial class MappingResolver
 
             if (explicitConverters.TryGetValue(destinationProperty.Name, out var explicitConverter))
             {
-                var converter = ResolveConverter(compilation, declaration.MethodHostSymbol, source, destinationProperty, explicitConverter.ConverterMethodName, report);
+                if (explicitCollectionKeys.ContainsKey(destinationProperty.Name))
+                {
+                    ReportCollectionKeyNotApplicable(declaration, destinationProperty.Name, "it's computed by a [MapUsing] converter", report);
+                }
+
+                var converter = ResolveConverter(compilation, owner.MethodHostSymbol, owner.SourceSymbol, destinationProperty, explicitConverter.ConverterMethodName, declaration.ContextSymbol, report);
 
                 if (converter is null)
                 {
@@ -130,7 +136,7 @@ internal static partial class MappingResolver
                 }
 
                 // [MapCondition] can still gate a [MapUsing]-converted property; independent.
-                var converterCondition = ResolveCondition(declaration.MethodHostSymbol, source, destination, destinationProperty, explicitConditions, report);
+                var converterCondition = ResolveCondition(compilation, owner.MethodHostSymbol, owner.SourceSymbol, owner.DestinationSymbol, destinationProperty, explicitConditions, declaration.ContextSymbol, report);
 
                 if (!converterCondition.Success)
                 {
@@ -157,8 +163,24 @@ internal static partial class MappingResolver
                     destinationProperty, PropertyMappingKind.Converted, destinationProperty.Type,
                     explicitDefaults, source, destination, report);
 
-                var inlinedProjectionTemplate = explicitConverter.InlineInProjection
-                    ? TryInlineConverterForProjection(compilation, converter, destinationProperty, source, destination, report)
+                var converterAcceptsContext = converter.Parameters.Length == 2;
+
+                IMethodSymbol? projectionConverter = null;
+
+                if (explicitConverter.ProjectionMethodName is { } projectionMethodName)
+                {
+                    // No context: a projection has none to pass.
+                    projectionConverter = ResolveConverter(compilation, owner.MethodHostSymbol, owner.SourceSymbol, destinationProperty, projectionMethodName, null, report);
+
+                    if (projectionConverter is null)
+                    {
+                        continue;
+                    }
+                }
+
+                var projectedConverter = projectionConverter ?? converter;
+                var inlinedProjectionTemplate = explicitConverter.InlineInProjection && projectedConverter.Parameters.Length == 1
+                    ? TryInlineConverterForProjection(compilation, projectedConverter, destinationProperty, source, destination, report)
                     : null;
 
                 properties.Add(new PropertyMappingModel(
@@ -173,8 +195,13 @@ internal static partial class MappingResolver
                     DestinationIsRequired: destinationProperty.IsRequired,
                     ConverterMethodName: converter.Name,
                     DefaultValueLiteral: converterDefault,
-                    MethodHostType: TypeModel.From(declaration.MethodHostSymbol),
-                    InlinedConverterProjectionTemplate: inlinedProjectionTemplate));
+                    MethodHostType: TypeModel.From(owner.MethodHostSymbol),
+                    InlinedConverterProjectionTemplate: inlinedProjectionTemplate,
+                    ConverterAcceptsContext: converterAcceptsContext,
+                    ConditionAcceptsContext: converterCondition.AcceptsContext,
+                    SkipNullConvertedValue: ResolveSkipNullConvertedValue(declaration, destinationProperty, converter, converterDefault, report),
+                    ProjectionConverterMethodName: projectionConverter?.Name,
+                    InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, converterCondition, destinationProperty, source, destination, report)));
 
                 continue;
             }
@@ -186,6 +213,7 @@ internal static partial class MappingResolver
 
             IPropertySymbol? sourceProperty = null;
             string? flattenedSourcePath = null;
+            IReadOnlyList<IPropertySymbol>? sourcePath = null;
             string? explicitPathFailureReason = null;
 
             if (sourceProperties.TryGetValue(sourceName, out var directMatch))
@@ -204,6 +232,7 @@ internal static partial class MappingResolver
                 {
                     sourceProperty = path[path.Count - 1];
                     flattenedSourcePath = sourceName;
+                    sourcePath = path;
                 }
             }
             else if (!hasExplicitOverride)
@@ -227,6 +256,7 @@ internal static partial class MappingResolver
                 {
                     sourceProperty = path[path.Count - 1];
                     flattenedSourcePath = string.Join(".", path.Select(p => p.Name));
+                    sourcePath = path;
                 }
             }
 
@@ -275,9 +305,17 @@ internal static partial class MappingResolver
                 continue;
             }
 
-            var condition = ResolveCondition(declaration.MethodHostSymbol, source, destination, destinationProperty, explicitConditions, report);
+            var condition = ResolveCondition(compilation, owner.MethodHostSymbol, owner.SourceSymbol, owner.DestinationSymbol, destinationProperty, explicitConditions, declaration.ContextSymbol, report);
 
             if (!condition.Success)
+            {
+                continue;
+            }
+
+            var passContext = false;
+
+            if (FindCalledMapping(graph, resolution, sourceProperty.Type, destinationProperty.Type) is { } callee &&
+                !TryResolveContextPassing(compilation, declaration, callee, $"Property '{destinationProperty.Name}'", report, out passContext))
             {
                 continue;
             }
@@ -305,6 +343,20 @@ internal static partial class MappingResolver
                 destinationProperty, resolution.Kind.Value, sourceProperty.Type,
                 explicitDefaults, source, destination, report);
 
+            var collectionKey = explicitCollectionKeys.TryGetValue(destinationProperty.Name, out var explicitCollectionKey)
+                ? ResolveCollectionKey(compilation, declaration, destinationProperty, explicitCollectionKey, resolution, report)
+                : null;
+
+            var updateNestedInPlace = declaration.UpdateNestedInPlace &&
+                resolution.Kind == PropertyMappingKind.Nested &&
+                !destinationProperty.SetMethod!.IsInitOnly;
+
+            if (updateNestedInPlace && destinationProperty.Type.IsValueType)
+            {
+                ReportNestedReplaced(declaration, destinationProperty.Name, $"'{destinationProperty.Type.ToDisplayString()}' is a value type, so there's no existing instance to update", report);
+                updateNestedInPlace = false;
+            }
+
             properties.Add(new PropertyMappingModel(
                 flattenedSourcePath ?? sourceProperty.Name,
                 destinationProperty.Name,
@@ -321,9 +373,34 @@ internal static partial class MappingResolver
                 destinationProperty.IsRequired,
                 resolution.DestinationShape,
                 DefaultValueLiteral: propertyDefault,
-                MethodHostType: conditionMethodName is null ? null : TypeModel.From(declaration.MethodHostSymbol),
+                MethodHostType: conditionMethodName is null ? null : TypeModel.From(owner.MethodHostSymbol),
                 EnumConversion: resolution.EnumConversion,
-                SourceCountAccessor: resolution.SourceCountAccessor));
+                SourceCountAccessor: resolution.SourceCountAccessor,
+                CollectionKey: collectionKey,
+                UpdateNestedInPlace: updateNestedInPlace,
+                PassContext: passContext,
+                ConditionAcceptsContext: condition.AcceptsContext,
+                SkipNullSourcePaths: ResolveSkipNullSourcePaths(declaration, destinationProperty, sourcePath ?? new[] { sourceProperty }, propertyDefault, report),
+                InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, condition, destinationProperty, source, destination, report)));
+        }
+
+        foreach (var unknownKeyProperty in explicitCollectionKeys.Keys.Where(name => !visitedDestinationProperties.Contains(name)))
+        {
+            ReportCollectionKeyNotApplicable(
+                declaration,
+                unknownKeyProperty,
+                $"'{destination.ToDisplayString()}' has no settable property with that name (get-only collection properties aren't mapped)",
+                report);
+        }
+
+        foreach (var unknownIgnore in (declaration.ExplicitIgnores ?? Array.Empty<string>()).Distinct().Where(name => !visitedDestinationProperties.Contains(name)))
+        {
+            report?.Invoke(Diagnostic.Create(
+                Diagnostics.MapIgnorePropertyNotFound,
+                declaration.MethodHostSymbol.Locations.FirstOrDefault() ?? Location.None,
+                unknownIgnore,
+                declaration.Source.DisplayName,
+                declaration.Destination.DisplayName));
         }
 
         // A 'required' destination property that never made it into `properties` above (for
@@ -353,6 +430,8 @@ internal static partial class MappingResolver
             }
         }
 
+        MarkReferencedMappings(graph, properties);
+
         var hasParameterlessConstructor = destination.InstanceConstructors
             .Any(c => c.Parameters.Length == 0);
 
@@ -363,7 +442,7 @@ internal static partial class MappingResolver
             ? null
             : TryMatchConstructor(destination, properties);
 
-        var includes = ResolveIncludes(graph, declaration, report);
+        var includes = ResolveIncludes(compilation, graph, declaration, report);
 
         return new MappingModel(
             declaration.Source,
@@ -372,7 +451,8 @@ internal static partial class MappingResolver
             hasParameterlessConstructor,
             declaration.MaxDepth,
             constructorParameterProperties,
-            includes);
+            includes,
+            declaration.Context);
     }
 
     // Flags a destination property named by more than one instance of the same property-level

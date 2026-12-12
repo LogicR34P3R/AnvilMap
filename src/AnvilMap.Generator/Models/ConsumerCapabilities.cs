@@ -11,4 +11,8 @@ internal sealed record ConsumerCapabilities(
     bool UseCSharp14,
     // The trimming-annotation attributes (UnconditionalSuppressMessage/DynamicDependency/
     // DynamicallyAccessedMemberTypes), absent on netstandard2.0/older net TFMs.
-    bool CanSuppressTrimWarnings);
+    bool CanSuppressTrimWarnings,
+    // AnvilMap.GeneratedMappingsAttribute, absent from an AnvilMap.Abstractions older than this generator.
+    bool CanMarkGeneratedMappings = false,
+    // Microsoft.Extensions.DependencyInjection.Abstractions is referenced, so AddAnvilMap() is emitted.
+    bool CanEmitServiceCollectionExtension = false);

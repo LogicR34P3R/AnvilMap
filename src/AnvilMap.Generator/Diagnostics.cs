@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor NoParameterlessConstructor = new(
         id: "AM006",
         title: "Destination has no accessible parameterless constructor",
-        messageFormat: "Mapping from '{0}' to '{1}' was skipped entirely because the destination has an init-only property, no accessible parameterless constructor, and no constructor whose parameters could all be matched to already-mapped, unconditioned properties by name and type (for example, a positional record with a required parameter that has no matching source property, or one gated by [MapCondition]). Add a parameterless constructor, restructure the destination, or make every constructor parameter resolvable.",
+        messageFormat: "Mapping from '{0}' to '{1}' was skipped entirely because the destination has no accessible parameterless constructor and no constructor whose parameters could all be matched to already-mapped, unconditioned properties by name and type (for example, a positional record with a required parameter that has no matching source property, or one gated by [MapCondition]). Add a parameterless constructor, restructure the destination, or make every constructor parameter resolvable.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -81,8 +81,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor TwoArgMapperOmittedInitOnly = new(
         id: "AM008",
-        title: "Two-argument mapper omitted for init-only destination",
-        messageFormat: "The two-argument '{2}(source, destination)' overload (and the IMapper .Map(source, destination) overload) were omitted for '{0}' -> '{1}' because the destination has init-only properties, which can't be assigned after construction. Use '{2}(source)' or Map<TDestination>(source) instead.",
+        title: "Two-argument mapper omitted for a destination that can't be populated after construction",
+        messageFormat: "The two-argument '{2}(source, destination)' overload (and the IMapper .Map(source, destination) overload) were omitted for '{0}' -> '{1}' because the destination has init-only properties or is built through a constructor, so its mapped values can't be assigned into an existing instance. Use '{2}(source)' or Map<TDestination>(source) instead.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
@@ -210,7 +210,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor MapIncludeNotDerived = new(
         id: "AM025",
         title: "[MapInclude] type isn't derived from the base mapping's source/destination",
-        messageFormat: "The [MapInclude] naming '{0}' / '{1}' requires both to derive directly (single level) from '{2}' / '{3}' respectively - this include was skipped",
+        messageFormat: "The [MapInclude] naming '{0}' / '{1}' requires them to derive from '{2}' / '{3}' respectively - this include was skipped",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -234,7 +234,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor PolymorphicProjectionUnsupported = new(
         id: "AM028",
         title: "SQL projection not generated for a polymorphic [MapInclude] mapping",
-        messageFormat: "A SQL projection for '{0}' -> '{1}' was not generated because it's a polymorphic [MapInclude] mapping - a runtime type-switch can't be expressed as a query-provider-translatable expression. The imperative mapping method is still available; use it after materializing results from the database.",
+        messageFormat: "A SQL projection for '{0}' -> '{1}' was not generated because one of its [MapInclude] derived mappings (or the base mapping itself) can't be projected. The imperative mapping method is still available; use it after materializing results from the database.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
@@ -253,5 +253,85 @@ internal static class Diagnostics
         messageFormat: "The [MapUsing] on '{1}' for destination property '{0}' sets InlineInProjection = true, but {2} - falling back to a method call in the projection instead (translatability then depends on the query provider recognizing that call, same as a [MapUsing] without InlineInProjection)",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MapCollectionKeyNotApplicable = new(
+        id: "AM031",
+        title: "[MapCollectionKey] can't be applied",
+        messageFormat: "The [MapCollectionKey] for destination property '{0}' on '{1}' -> '{2}' can't be applied: {3}. Fix the declaration, or remove the [MapCollectionKey] to have the two-argument overload replace the collection instead.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NestedUpdateInPlaceNotApplicable = new(
+        id: "AM032",
+        title: "Nested property replaced instead of updated in place",
+        messageFormat: "'{1}' -> '{2}' sets UpdateNestedInPlace, but nested property '{0}' is replaced rather than updated in place: {3}",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ContextNotSupplied = new(
+        id: "AM033",
+        title: "A called mapping needs a context this mapping can't supply",
+        messageFormat: "{4} on '{0}' -> '{1}' uses the mapping '{2}' -> '{3}', which takes a '{5}' context, but {6}. Give '{0}' -> '{1}' a compatible Context, or remove the Context from '{2}' -> '{3}'.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ContextConverterExcludedFromProjection = new(
+        id: "AM034",
+        title: "Property excluded from SQL projection because its converter takes the mapping context",
+        messageFormat: "Property '{0}' was left out of the SQL projection for '{1}' -> '{2}' because its [MapUsing] converter takes the mapping context, which a projection has no value for",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ContextMappingNotDispatchable = new(
+        id: "AM035",
+        title: "Mapping with a context isn't reachable through the generic dispatcher or IMapper",
+        messageFormat: "'{0}' -> '{1}' takes a '{2}' context, so GeneratedMappings.Map and IMapper don't cover it - call '{3}(source, context)' directly",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MapConditionProjectionNotEligible = new(
+        id: "AM037",
+        title: "[MapCondition] IncludeInProjection couldn't be applied",
+        messageFormat: "The [MapCondition] for destination property '{0}' on '{1}' sets IncludeInProjection = true, but its method '{2}' can't be projected: {3}. The property is left out of the SQL projection instead (AM005).",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MethodNotAccessibleFromGeneratedCode = new(
+        id: "AM038",
+        title: "Converter or condition method isn't accessible from generated code",
+        messageFormat: "'{0}', used for destination property '{1}' on '{2}' -> '{3}', can't be called from the generated mapping code because it or a type containing it is private or protected. Make it internal or public. The property was skipped.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MapIgnorePropertyNotFound = new(
+        id: "AM039",
+        title: "[MapIgnoreProperty] names a property that doesn't exist",
+        messageFormat: "The [MapIgnoreProperty] for '{0}' on '{1}' -> '{2}' has no effect: '{2}' has no settable property with that name",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ReferencedMappingExcludedFromProjection = new(
+        id: "AM040",
+        title: "Property excluded from SQL projection because its mapping is in a referenced project",
+        messageFormat: "Property '{0}' on '{1}' -> '{2}' uses a mapping generated in a referenced project ('{3}'), so it's left out of the SQL projection: that mapping's properties can't be inlined from here. The imperative mapper still maps it.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor DefaultOverridesSkipNull = new(
+        id: "AM036",
+        title: "[MapDefault] takes precedence over SkipNullSourceValues",
+        messageFormat: "Property '{0}' on '{1}' -> '{2}' has a [MapDefault], so a null source value is replaced by the default instead of being skipped by SkipNullSourceValues",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 }

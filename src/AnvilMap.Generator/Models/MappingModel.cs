@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace AnvilMap.Generator;
 
@@ -18,4 +19,11 @@ internal sealed record MappingModel(
     bool DestinationHasParameterlessConstructor = true,
     int MaxDepth = 0,
     IReadOnlyList<string>? ConstructorParameterProperties = null,
-    IReadOnlyList<PolymorphicIncludeModel>? Includes = null);
+    IReadOnlyList<PolymorphicIncludeModel>? Includes = null,
+    TypeModel? Context = null)
+{
+    public bool SupportsUpdateInPlace =>
+        ConstructorParameterProperties is not { Count: > 0 } &&
+        Includes is not { Count: > 0 } &&
+        !Properties.Any(p => p.DestinationIsInitOnly);
+}

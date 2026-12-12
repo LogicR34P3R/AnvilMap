@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 
 namespace AnvilMap.Generator;
@@ -15,23 +16,15 @@ internal static partial class MappingEmitter
         Dictionary<(string Source, string Destination), MappingModel> byPair,
         HashSet<(string Source, string Destination)> mappingsWithOrphanedNestedReference,
         List<string> projectionFieldInitializers,
+        List<(string Type, string Name)> projectionFields,
         HashSet<string> destinationTypesUsingBind,
+        bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
     {
-        if (mapping.Includes is { Count: > 0 })
-        {
-            report?.Invoke(Diagnostic.Create(
-                Diagnostics.PolymorphicProjectionUnsupported,
-                Location.None,
-                mapping.Source.DisplayName,
-                mapping.Destination.DisplayName));
-            return;
-        }
-
         // `visiting` guards against infinite recursion on a cyclic mapping graph; hitting an
         // already-visiting pair aborts the whole projection rather than truncating it.
         var visiting = new HashSet<(string, string)>();
-        var body = BuildProjectionInitializer(mapping, byPair, "source", visiting, destinationTypesUsingBind, report);
+        var body = BuildProjectionInitializer(mapping, byPair, "source", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
 
         if (body is null)
         {
@@ -39,7 +32,15 @@ internal static partial class MappingEmitter
             // mapping was dropped from byPair (AM018, already reported by
             // MappingEmitter.ReportOrphanedNestedMappings) hits the exact same code path below.
             // Only report AM002 when this mapping has no such already-explained reason.
-            if (!mappingsWithOrphanedNestedReference.Contains((mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName)))
+            if (mapping.Includes is { Count: > 0 })
+            {
+                report?.Invoke(Diagnostic.Create(
+                    Diagnostics.PolymorphicProjectionUnsupported,
+                    Location.None,
+                    mapping.Source.DisplayName,
+                    mapping.Destination.DisplayName));
+            }
+            else if (!mappingsWithOrphanedNestedReference.Contains((mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName)))
             {
                 report?.Invoke(Diagnostic.Create(
                     Diagnostics.ProjectionCycleSkipped,
@@ -77,6 +78,7 @@ internal static partial class MappingEmitter
         writer.WriteLine();
 
         projectionFieldInitializers.Add($"{fieldName} = source => {body};");
+        projectionFields.Add(($"Expression<Func<{source}, {destination}>>", fieldName));
     }
 
     private static string? BuildProjectionInitializer(
@@ -85,14 +87,14 @@ internal static partial class MappingEmitter
         string sourceExpr,
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
+        bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
     {
         var pairKey = (mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName);
 
-        // Also catches a nested/element reference to a polymorphic mapping declared elsewhere.
-        if (mapping.Includes is { Count: > 0 })
+        if (mapping.Includes is { Count: > 0 } includes)
         {
-            return null;
+            return BuildPolymorphicProjection(mapping, includes, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
         }
 
         if (!visiting.Add(pairKey))
@@ -112,9 +114,9 @@ internal static partial class MappingEmitter
 
         foreach (var property in mapping.Properties)
         {
-            // [MapCondition]'s method can't appear in an Expression tree, so the property is
-            // dropped from the initializer entirely (AM005) - the column is never selected.
-            if (property.ConditionMethodName is not null)
+            // A [MapCondition] method can't be called in an expression tree; unless its body was
+            // inlined (IncludeInProjection), the property is dropped (AM005) and never selected.
+            if (property is { ConditionMethodName: not null, InlinedConditionProjectionTemplate: null })
             {
                 report?.Invoke(Diagnostic.Create(
                     Diagnostics.ConditionalPropertyExcludedFromProjection,
@@ -133,6 +135,31 @@ internal static partial class MappingEmitter
             {
                 report?.Invoke(Diagnostic.Create(
                     Diagnostics.EnumToStringExcludedFromProjection,
+                    Location.None,
+                    property.DestinationPropertyName,
+                    mapping.Source.DisplayName,
+                    mapping.Destination.DisplayName));
+                continue;
+            }
+
+            // A referenced project's mapping is a compiled method; its property list isn't visible
+            // here to inline as a nested initializer.
+            if (property.ReferencedMapping is not null)
+            {
+                report?.Invoke(Diagnostic.Create(
+                    Diagnostics.ReferencedMappingExcludedFromProjection,
+                    Location.None,
+                    property.DestinationPropertyName,
+                    mapping.Source.DisplayName,
+                    mapping.Destination.DisplayName,
+                    property.ReferencedMapping.MappingsClass.Replace("global::", "")));
+                continue;
+            }
+
+            if (property is { Kind: PropertyMappingKind.Converted, ConverterAcceptsContext: true, ProjectionConverterMethodName: null })
+            {
+                report?.Invoke(Diagnostic.Create(
+                    Diagnostics.ContextConverterExcludedFromProjection,
                     Location.None,
                     property.DestinationPropertyName,
                     mapping.Source.DisplayName,
@@ -160,16 +187,16 @@ internal static partial class MappingEmitter
                     $"{sourceExpr}.{property.SourcePropertyName}",
 
                 PropertyMappingKind.Nested =>
-                    BuildNestedProjection(property, byPair, $"{sourceExpr}.{property.SourcePropertyName}", visiting, destinationTypesUsingBind, report),
+                    BuildNestedProjection(property, byPair, $"{sourceExpr}.{property.SourcePropertyName}", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
 
                 PropertyMappingKind.Enumerable =>
-                    BuildEnumerableProjection(property, byPair, sourceExpr, visiting, destinationTypesUsingBind, report),
+                    BuildEnumerableProjection(property, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
 
                 // Splice the converter's body in place of a call when eligible for inlining.
                 PropertyMappingKind.Converted =>
                     property.InlinedConverterProjectionTemplate is { } template
                         ? template.Replace(MappingResolver.InlineConverterSourcePlaceholder, $"({sourceExpr})")
-                        : $"{property.MethodHostType!.FullyQualifiedName}.{property.ConverterMethodName}({sourceExpr})",
+                        : $"{property.MethodHostType!.FullyQualifiedName}.{property.ProjectionConverterMethodName ?? property.ConverterMethodName}({sourceExpr})",
 
                 PropertyMappingKind.EnumConversion =>
                     $"({property.DestinationType.FullyQualifiedName}){sourceExpr}.{property.SourcePropertyName}",
@@ -188,6 +215,15 @@ internal static partial class MappingEmitter
             if (property.DefaultValueLiteral is not null)
             {
                 valueExpr = $"{valueExpr} ?? {property.DefaultValueLiteral}";
+            }
+
+            // A false condition falls back to the [MapDefault] value, else default(T).
+            if (property.InlinedConditionProjectionTemplate is { } conditionTemplate)
+            {
+                var condition = conditionTemplate.Replace(MappingResolver.InlineConverterSourcePlaceholder, $"({sourceExpr})");
+                var fallback = property.DefaultValueLiteral
+                    ?? $"default({property.DestinationType.FullyQualifiedName}){(useNullableReferenceTypes ? "!" : "")}";
+                valueExpr = $"({condition}) ? {valueExpr} : {fallback}";
             }
 
             if (constructorSet is not null && constructorSet.Contains(property.DestinationPropertyName))
@@ -215,13 +251,77 @@ internal static partial class MappingEmitter
         }
 
         var constructorArgs = new List<string>(mapping.ConstructorParameterProperties!.Count);
+
+        // A constructor argument left out of the projection above gets its default, same as an
+        // excluded initializer property.
+        var byName = mapping.Properties.ToDictionary(p => p.DestinationPropertyName);
         foreach (var name in mapping.ConstructorParameterProperties!)
         {
-            constructorArgs.Add(valueByProperty[name]);
+            constructorArgs.Add(valueByProperty.TryGetValue(name, out var value)
+                ? value
+                : $"default({byName[name].DestinationType.FullyQualifiedName}){(useNullableReferenceTypes ? "!" : "")}");
         }
 
         var constructorCall = $"new {mapping.Destination.FullyQualifiedName}({string.Join(", ", constructorArgs)})";
         return assignments.Count > 0 ? $"{constructorCall} {{ {string.Join(", ", assignments)} }}" : constructorCall;
+    }
+
+    // `source is Dog ? (AnimalDto)new DogDto { ... } : new AnimalDto { ... }`: type tests, casts
+    // and conditionals are all valid in an expression tree, unlike a switch or a pattern
+    // variable. Arms come most-derived first (the include order), each reading through a cast.
+    private static string? BuildPolymorphicProjection(
+        MappingModel mapping,
+        IReadOnlyList<PolymorphicIncludeModel> includes,
+        Dictionary<(string Source, string Destination), MappingModel> byPair,
+        string sourceExpr,
+        HashSet<(string, string)> visiting,
+        HashSet<string> destinationTypesUsingBind,
+        bool useNullableReferenceTypes,
+        System.Action<Diagnostic>? report)
+    {
+        var pairKey = (mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName);
+
+        if (!visiting.Add(pairKey))
+        {
+            return null;
+        }
+
+        var arms = new List<(string Test, string Body)>(includes.Count);
+
+        foreach (var include in includes)
+        {
+            var derivedSource = include.DerivedSource.FullyQualifiedName;
+
+            var armBody = byPair.TryGetValue((derivedSource, include.DerivedDestination.FullyQualifiedName), out var derivedMapping)
+                ? BuildProjectionInitializer(derivedMapping, byPair, $"(({derivedSource}){sourceExpr})", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report)
+                : null;
+
+            if (armBody is null)
+            {
+                visiting.Remove(pairKey);
+                return null;
+            }
+
+            arms.Add(($"{sourceExpr} is {derivedSource}", $"({mapping.Destination.FullyQualifiedName})({armBody})"));
+        }
+
+        visiting.Remove(pairKey);
+
+        var fallback = BuildProjectionInitializer(mapping with { Includes = null }, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
+
+        if (fallback is null)
+        {
+            return null;
+        }
+
+        var chain = fallback;
+
+        for (var i = arms.Count - 1; i >= 0; i--)
+        {
+            chain = $"{arms[i].Test} ? {arms[i].Body} : {chain}";
+        }
+
+        return $"({chain})";
     }
 
     private static string? BuildNestedProjection(
@@ -230,6 +330,7 @@ internal static partial class MappingEmitter
         string sourceExpr,
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
+        bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
     {
         if (!byPair.TryGetValue((property.SourceType.FullyQualifiedName, property.DestinationType.FullyQualifiedName), out var nested))
@@ -237,7 +338,7 @@ internal static partial class MappingEmitter
             return null;
         }
 
-        return BuildProjectionInitializer(nested, byPair, sourceExpr, visiting, destinationTypesUsingBind, report);
+        return BuildProjectionInitializer(nested, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
     }
 
     private static string? BuildEnumerableProjection(
@@ -246,6 +347,7 @@ internal static partial class MappingEmitter
         string outerSourceExpr,
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
+        bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
     {
         if (property.ElementSourceType is null || property.ElementDestinationType is null)
@@ -270,7 +372,7 @@ internal static partial class MappingEmitter
             return null;
         }
 
-        var elementInitializer = BuildProjectionInitializer(elementMapping, byPair, "x", visiting, destinationTypesUsingBind, report);
+        var elementInitializer = BuildProjectionInitializer(elementMapping, byPair, "x", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
 
         if (elementInitializer is null)
         {

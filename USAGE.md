@@ -89,9 +89,12 @@ attributes behave when placed on the DTO this way instead of on the source.
 
 ## What gets generated
 
-For every `[MapTo(typeof(Dest))]` declaration, the generator emits into a single
-`AnvilMap.GeneratedMappings` static class (one file for the whole project, regenerated on
-every build):
+For every `[MapTo(typeof(Dest))]` declaration, the generator emits into one file for the whole
+project, regenerated on every build. The mapping methods go on a public static class named after
+the project's assembly, `AnvilMap.GeneratedMappings_{Assembly}` (for example
+`GeneratedMappings_MyApp_Domain`). You never need its name, since they're extension methods. The
+dispatcher and the DI service are `internal`, so every project gets its own without them
+colliding:
 
 | What | Signature | Use it for |
 |---|---|---|
@@ -99,8 +102,9 @@ every build):
 | Imperative mapper (populate) | `Dest To{Dest}(this Source source, Dest destination)` | Map into an object you already have (e.g. an EF Core entity you're updating). Omitted if `Dest` has `init`-only properties — see "Init-only and record destinations" below. |
 | Projection expression | `Expression<Func<Source, Dest>> {Source}To{Dest}Projection` | A real expression tree, built only from object initializers — no method calls — so it's translatable by any LINQ provider, including EF Core. Qualified by both the source and destination name, since a destination can have more than one source (multiple `[MapFrom]`). |
 | Projection extension | `IQueryable<Dest> ProjectTo{Dest}(this IQueryable<Source> source)` | `dbContext.Users.ProjectToUserDto()` — applies the expression above to a query. Only the columns you actually mapped are selected; nothing else comes back from the database. |
-| Generic dispatcher | `TDest Map<TDest>(object source)` / `Map<TSource,TDest>(TSource source)` / `Map<TSource,TDest>(TSource source, TDest destination)` | Type-erased mapping by runtime type, backed by a `FrozenDictionary` lookup — not a chain of `if`/`is` checks. Useful for generic infrastructure code that doesn't know the concrete types at compile time. On C# 14, a call to the two-type-argument overloads written directly (not through `IMapper`) with both types statically known gets an automatic, faster path — see "Interceptor-based dispatch" below. |
-| DI service | `AnvilMapService : IMapper` | Wraps the dispatcher above behind an injectable interface. |
+| Generic dispatcher (`GeneratedMappings`, internal) | `TDest Map<TDest>(object source)` / `Map<TSource,TDest>(TSource source)` / `Map<TSource,TDest>(TSource source, TDest destination)` | Type-erased mapping by runtime type, backed by a `FrozenDictionary` lookup — not a chain of `if`/`is` checks. Useful for generic infrastructure code that doesn't know the concrete types at compile time. On C# 14, a call to the two-type-argument overloads written directly (not through `IMapper`) with both types statically known gets an automatic, faster path — see "Interceptor-based dispatch" below. |
+| DI service (internal) | `AnvilMapService : IMapper` | Wraps the dispatcher above behind an injectable interface. |
+| DI registration | `IServiceCollection AddAnvilMap(this IServiceCollection services)` | Registers `AnvilMapService` as the singleton `IMapper`. Only emitted when the project references `Microsoft.Extensions.DependencyInjection.Abstractions`. |
 
 Every one of these is produced by a Roslyn incremental source generator at build time — nothing
 runs at your app's startup to build a configuration, and there's no reflection at runtime. The
@@ -119,8 +123,9 @@ UserDto dto = user.ToUserDto();
 directly:
 
 ```csharp
-// Startup/composition root
-services.AddSingleton<IMapper, AnvilMapService>();
+// Startup/composition root (or services.AddSingleton<IMapper, AnvilMapService>() without
+// Microsoft.Extensions.DependencyInjection)
+services.AddAnvilMap();
 
 // Wherever you need it
 public sealed class UserService(IMapper mapper)
@@ -225,6 +230,10 @@ into that destination — a typo, or stale after a rename — is reported as AM0
 silently doing nothing; and an unscoped `[MapIgnore]` alongside a scoped one, or the same source
 type named twice, is reported as AM016 (a tidiness nag, not a bug).
 
+When the destination type can't carry attributes, `[MapIgnoreProperty(typeof(UserDto),
+nameof(UserDto.ComputedOnly))]` on the declaring type does the same for that one mapping (see
+[Configuration classes](#configuration-classes)).
+
 **Gate a property on a runtime condition** (`[MapCondition]`) — a `static bool` method on the
 source type decides whether the property gets assigned:
 
@@ -242,8 +251,25 @@ public sealed class Post
 
 The condition method can optionally also accept the destination (`static bool
 Method(TSource, TDestination?)`), e.g. to only overwrite a value that isn't already set. Honored
-by the imperative mapper and `IMapper`; **not** honored by `.ProjectTo{Dest}()` — a method call
-can't be translated to SQL, so a conditioned property is left out of the projection entirely.
+by the imperative mapper and `IMapper`. By default a conditioned property is left out of
+`.ProjectTo{Dest}()` entirely (`AM005`), since a method call can't be translated to SQL.
+
+Set `IncludeInProjection = true` to keep it in the projection instead. The condition's body is
+inlined, so the projection reads `(condition) ? value : fallback`, which translates to a SQL
+`CASE`:
+
+```csharp
+[MapCondition(typeof(PostDto), nameof(PostDto.Body), nameof(ShouldMapBody), IncludeInProjection = true)]
+// projects as: Body = (!(source).IsDraft) ? source.Body : default(string)
+```
+
+- Only the `bool Method(TSource)` form with a single-expression body can be inlined, under the
+  same rules as `InlineInProjection` below. A condition that takes the destination or the mapping
+  context, or that can't be inlined, reports `AM037` and is left out as before (`AM005`).
+- The fallback when the condition is false is the property's `[MapDefault]` value if it has one,
+  otherwise `default`. In-memory mapping instead leaves the destination's own value alone, so a
+  property with an initializer (`= "";`) maps to `""` but projects to `null` unless you give it a
+  matching `[MapDefault]`.
 
 **Enum conversions are automatic** — no `[MapUsing]` needed for an `enum` source property
 mapped to its own underlying integral type (`Status` → `int`, via a cast) or to `string` (via
@@ -302,6 +328,29 @@ expression that itself needs `.ToImmutableArray()`/`new ObservableCollection<T>(
 is no more translatable inlined than it was as a call, so this doesn't rescue `AM022`/`AM023`'s
 own excluded cases.
 
+**`ProjectUsing` gives the projection its own method** when the converter's logic can't be
+translated by the query provider (a dictionary lookup, a regex, a converter taking the mapping
+context):
+
+```csharp
+[MapTo(typeof(OrderDto))]
+[MapUsing(typeof(OrderDto), nameof(OrderDto.Label), nameof(ToLabel), ProjectUsing = nameof(ToLabelSql))]
+public sealed class Order
+{
+    public Status Status { get; set; }
+
+    public static string ToLabel(Order source) => Labels[source.Status];
+    public static string ToLabelSql(Order source)
+        => source.Status == Status.Active ? "On" : source.Status == Status.Closed ? "Off" : "?";
+}
+```
+
+`ToOrderDto()` calls `ToLabel`; `ProjectToOrderDto()` calls `ToLabelSql`, which translates to a
+SQL `CASE`. The projection method takes `(TSource)` only, never the context, and is looked up like
+the converter (a wrong signature is `AM009`). With `InlineInProjection = true`, it's the projection
+method that's inlined. A context-taking converter with a `ProjectUsing` stays in the projection
+instead of being left out (`AM034`). Keeping the two methods consistent is up to you.
+
 **Substitute a default when the value would be null** (`[MapDefault]`):
 
 ```csharp
@@ -342,6 +391,57 @@ public sealed class UserDto
 This only fires when there's no explicit `[MapProperty]` override and the match is unambiguous —
 see the Diagnostics table below for what happens when it isn't.
 
+## Configuration classes
+
+`[MapTo]` and `[MapFrom]` both need one of the two mapped types to carry the declaration. When
+neither should (they live in projects that mustn't reference each other, they're generated, or
+you'd rather keep a feature's mappings together), declare the mapping on a separate class with
+`[MapBetween(typeof(Source), typeof(Destination))]`:
+
+```csharp
+[MapBetween(typeof(Dialplan), typeof(DialplanDto))]
+[MapProperty(typeof(DialplanDto), nameof(Dialplan.Name), nameof(DialplanDto.Label))]
+[MapUsing(typeof(DialplanDto), nameof(DialplanDto.Owner), nameof(ResolveOwner))]
+[MapIgnoreProperty(typeof(DialplanDto), nameof(DialplanDto.AuditTrail))]
+internal static class DialplanMap
+{
+    internal static string ResolveOwner(Dialplan source) => $"owner-{source.OwnerId}";
+}
+```
+
+This generates exactly what `[MapTo(typeof(DialplanDto))]` on `Dialplan` would:
+`dialplan.ToDialplanDto()`, `ProjectToDialplanDto()`, and the dispatcher and `IMapper` entries,
+all generated in the same place as for `[MapTo]`. Call sites don't depend on where a mapping was
+declared.
+
+- **One mapping pair per class.** Every companion attribute (`[MapProperty]`, `[MapUsing]`,
+  `[MapCondition]`, `[MapDefault]`, `[MapInclude]`, `[MapCollectionKey]`) names the destination
+  type as its first argument, as it would next to `[MapTo]`. `GenerateReverse`, `MaxDepth`,
+  `UpdateNestedInPlace`, `SkipNullSourceValues` and `Context` work as on `[MapTo]`.
+- **Group by feature with nesting.** Put several pair classes inside an ordinary static class;
+  the generator finds nested ones the same as top-level ones:
+
+  ```csharp
+  public static class DialplanMappings
+  {
+      [MapBetween(typeof(Address), typeof(AddressDto))]
+      internal static class AddressMap { }
+
+      [MapBetween(typeof(Dialplan), typeof(DialplanDto))]
+      internal static class DialplanMap { /* converters */ }
+  }
+  ```
+
+- **Converter and condition methods are looked up on the configuration class**, and the
+  generated code calls them from its own class, so they (and every class containing them)
+  must be `internal` or `public`. A `private` one is reported as `AM038` and the property is
+  skipped. The same rule applies to methods on a `[MapTo]`/`[MapFrom]` type.
+- **`[MapIgnoreProperty(typeof(Dest), nameof(Dest.Prop))]`** replaces `[MapIgnore]`, which has
+  to sit on the destination property itself. It also works next to `[MapTo]`/`[MapFrom]`. A name
+  the destination doesn't have is reported as `AM039`, and the same name twice as `AM017`.
+- Declaring the same pair with `[MapBetween]` and with `[MapTo]`/`[MapFrom]` is a duplicate
+  declaration (`AM011`), as for any other two declarations of one pair.
+
 ## Nested objects and collections
 
 If both `User` and `Address` have their own `[MapTo]` declarations, a `User.HomeAddress` property
@@ -359,6 +459,173 @@ rescue this the way it does for `AM022` (below) — not even with `InlineInProje
 wrapping `.ToImmutableArray()`/`new ObservableCollection<T>(...)` in your own converter doesn't
 make it any more translatable than the automatic version, whether it's called as a method or
 spliced inline.
+
+## Updating collections by key
+
+By default, the two-argument `To{Dest}(source, destination)` overload *replaces* a collection
+property with a newly mapped one. For an EF Core tracked entity that's usually wrong: the tracked
+child entities are thrown away and new, untracked ones take their place. `[MapCollectionKey]`
+makes the overload update the existing collection instead, matching items by key:
+
+```csharp
+[MapTo(typeof(Dialplan))]
+[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class DialplanDto
+{
+    public List<RuleDto> Rules { get; set; } = new();
+}
+
+var entity = await db.Dialplans.Include(d => d.Rules).SingleAsync(d => d.Id == id);
+dto.ToDialplan(entity);
+await db.SaveChangesAsync();
+```
+
+For each source item:
+- an existing destination item with the same key is mapped onto in place, through the element
+  mapping's own two-argument overload, so it keeps its identity;
+- otherwise a new item is mapped and added.
+
+Existing destination items whose key has no matching source item are removed. Set
+`OnUnmatched = UnmatchedItemBehavior.Keep` to leave them alone instead (add-or-update, never
+delete). Whether EF Core then deletes a removed child depends on your relationship configuration.
+
+Other details:
+- A `null` source collection leaves the destination collection untouched. A `null` destination
+  collection is replaced with a newly mapped one.
+- With a key type that can be `null`, destination items with a `null` key are left alone and
+  source items with a `null` key are always added.
+- Two destination items with the same key throw `InvalidOperationException`, rather than one of
+  them being silently dropped.
+- The source key's type must be implicitly convertible to the destination key's type.
+- The element pair needs its own mapping with a two-argument overload, and so does the mapping
+  carrying the attribute. The destination collection's type must support `Add` and `Remove`
+  (`List<T>`, `ICollection<T>`, `HashSet<T>`, `ObservableCollection<T>`; not arrays,
+  `IEnumerable<T>` or `ImmutableArray<T>`), and the property must have a setter. Anything that
+  doesn't fit is reported as `AM031`.
+- Projections are unaffected: `.ProjectTo{Dest}()` always builds new instances.
+- Not carried over to a `GenerateReverse` mapping. Declare a separate `[MapCollectionKey]` on the
+  destination type if the reverse direction needs one.
+
+## Updating nested objects in place
+
+The two-argument overload also replaces nested objects by default
+(`destination.Owner = source.Owner.ToOwner()`), which has the same problem for tracked entities.
+Opt in per mapping with `UpdateNestedInPlace`:
+
+```csharp
+[MapTo(typeof(Dialplan), UpdateNestedInPlace = true)]
+public sealed class DialplanDto
+{
+    public OwnerDto Owner { get; set; } = new();
+}
+```
+
+Each nested object is then mapped onto the destination's existing instance through the nested
+mapping's own two-argument overload, so it keeps its identity and any state the mapping doesn't
+touch (e.g. its database key):
+- If the destination's instance is `null`, a new one is mapped and assigned.
+- If the source's is `null`, the destination's is set to `null`.
+
+The option applies to the two-argument overload of the mapping that declares it. Nested mappings
+need their own `UpdateNestedInPlace` to go deeper. It combines with `[MapCollectionKey]`: keyed
+items are mapped onto through the element mapping's two-argument overload, which honors that
+mapping's own `UpdateNestedInPlace`.
+
+A nested property is still replaced, with an `AM032` info diagnostic explaining why, when its
+destination is a value type or the nested mapping has no two-argument overload. That happens when
+its destination has `init`-only properties, is built through a constructor, or is a polymorphic
+`[MapInclude]` mapping. Like `MaxDepth`, the option carries over to a `GenerateReverse` mapping.
+
+## Skipping null source values (partial updates)
+
+A patch DTO usually carries only the fields the client changed and leaves the rest `null`. Set
+`SkipNullSourceValues` so those nulls leave the destination alone instead of overwriting it:
+
+```csharp
+[MapTo(typeof(Customer), SkipNullSourceValues = true)]
+public sealed class CustomerPatch
+{
+    public string? Name { get; set; }
+    public int? Age { get; set; }
+    public AddressDto? Address { get; set; }
+}
+
+patch.ToCustomer(existingCustomer); // only the non-null fields change
+```
+
+Every source property that can hold `null` gets a null check before it's assigned. That means
+reference types and `Nullable<T>`, whatever their nullable annotation, because deserialized DTOs
+often hold `null` in non-annotated properties too. Non-nullable value types are always assigned.
+- A flattened path (`source.Owner.Name`) is skipped when any reference-type segment is null.
+- A `[MapUsing]` converter that returns a reference or `Nullable<T>` type is called, and its
+  result is only assigned when it isn't `null`.
+- A `[MapCondition]` is only evaluated for a non-null value.
+- With `UpdateNestedInPlace`, a null nested source leaves the destination's nested object as it
+  is instead of setting it to `null`. A null keyed collection (`[MapCollectionKey]`) is left as
+  it is too, so its items aren't removed.
+- A property with a `[MapDefault]` keeps substituting its default for `null` (`AM036`).
+
+The one-argument `To{Dest}(source)` overload maps onto a new instance through the same code, so
+a null source value there keeps whatever the destination's constructor or initializer set.
+Constructor arguments and `init`-only properties are always passed, and `ProjectTo{Dest}` is
+unaffected. Like `MaxDepth`, the option carries over to a `GenerateReverse` mapping.
+
+## Passing a mapping context
+
+Converters are static, but some need runtime state: a lookup table, a tenant, or a service.
+Declare a context type on the mapping and pass the value in when you map:
+
+```csharp
+public sealed class DialplanContext(IOwnerLookup owners)
+{
+    public IOwnerLookup Owners { get; } = owners;
+}
+
+[MapTo(typeof(Dialplan), Context = typeof(DialplanContext))]
+[MapUsing(typeof(Dialplan), nameof(Dialplan.Owner), nameof(ResolveOwner))]
+[MapCondition(typeof(Dialplan), nameof(Dialplan.Name), nameof(CanRename))]
+public sealed class DialplanDto
+{
+    public int OwnerId { get; set; }
+    public string Name { get; set; } = "";
+
+    public static Owner ResolveOwner(DialplanDto source, DialplanContext context)
+        => context.Owners.Find(source.OwnerId);
+
+    public static bool CanRename(DialplanDto source, Dialplan? destination, DialplanContext context)
+        => context.Owners.CanRename(destination);
+}
+
+var entity = dto.ToDialplan(new DialplanContext(owners));
+dto.ToDialplan(existingEntity, context);
+```
+
+The generated methods take the context as their last parameter, `To{Dest}(source, context)` and
+`To{Dest}(source, destination, context)`, in place of the overloads without it, so the context
+can't be forgotten. Your code (or a DI-registered factory) creates the context, so it can hold
+anything a constructor can receive.
+
+With a context declared:
+- A `[MapUsing]` converter may take `(TSource, TContext)` as well as `(TSource)`.
+- A `[MapCondition]` method may take `(TSource, TDestination?, TContext)` or
+  `(TSource, TContext)` as well as the usual shapes. The signature with the most parameters wins.
+- The context's parameter type may be the declared type or anything it implicitly converts to
+  (e.g. a base class or interface).
+
+The context flows on through nested objects, collection elements, keyed collection updates,
+`UpdateNestedInPlace`, `MaxDepth` recursion and `[MapInclude]` derived mappings, whenever the
+called mapping declares a context of its own. That context must be the same type as the caller's,
+or one the caller's implicitly converts to. A mapping without a context can't call one that has a
+context: that's error `AM033`. A called mapping without a context is used as usual.
+
+Context mappings are left out of a few places that have no context to give:
+- The generic `GeneratedMappings.Map`, `IMapper` and interceptors don't cover them (`AM035`);
+  call `To{Dest}(source, context)` directly.
+- `ProjectTo{Dest}` leaves out a property whose converter takes the context (`AM034`); a
+  constructor argument gets its type's default instead. Give the converter a context-free
+  `ProjectUsing` method to keep the property in the projection. Other properties project as usual.
+
+`Context` carries over to a `GenerateReverse` mapping.
 
 ## Naming-convention flattening
 
@@ -581,15 +848,23 @@ public class CatDto : AnimalDto
 `AnimalDto` mapping. `[MapInclude]`'s three arguments are the base mapping's own destination type
 (needed since `[MapTo]` allows more than one destination per source), the derived source type,
 and the derived destination type.
-
 Each derived pair (`Dog`/`DogDto`, `Cat`/`CatDto`) needs its own ordinary `[MapTo]`/`[MapFrom]`
 declaration — `[MapInclude]` only wires an already-declared mapping into the base type's dispatch,
 it doesn't declare one itself; a pair with no mapping of its own is `AM026`. Both the derived
-source and derived destination must derive directly (one level) from the base mapping's own
-source/destination — checked independently, so a derived source that's correctly related but
-whose derived destination *isn't* still reports `AM025`, same as the reverse. A deeper hierarchy
-(`Puppy : Dog : Animal`) isn't supported yet — naming `Puppy` directly on `Animal` also reports
-`AM025`. Naming the same derived source in more than one `[MapInclude]` is `AM029`; only the last
+source and derived destination must derive from the base mapping's own source/destination —
+checked independently, so a derived source that's correctly related but whose derived
+destination *isn't* still reports `AM025`, same as the reverse. Naming the same derived source in
+more than one `[MapInclude]` is `AM029`; only the last one is used, since two identical switch
+arms would otherwise fail to compile.
+
+Deeper hierarchies (`Puppy : Dog : Animal`) work in two ways, and both can be mixed:
+- Chained: `Animal` includes `Dog`, and `Dog`'s own mapping includes `Puppy`. `ToAnimalDto()`
+  dispatches to `ToDogDto()`, which dispatches to `ToPuppyDto()`.
+- Direct: `Animal` includes `Puppy` itself. The switch arms are ordered most-derived first, so a
+  `Puppy` never stops at a `Dog` arm.
+
+The generic dispatcher and `IMapper` follow both: `GeneratedMappings.Map<AnimalDto>(puppy)`
+produces a `PuppyDto` either way.
 one is used, since two identical switch arms would otherwise fail to compile.
 
 Like `[MapProperty]`/`[MapCondition]`/`[MapUsing]`/`[MapDefault]`, `[MapInclude]` can also be
@@ -605,11 +880,23 @@ public class AnimalDto { /* ... */ }
 
 A `[MapInclude]`-carrying mapping doesn't generate a two-argument `To{Dest}(source, destination)`
 overload (`AM027`) — there's no way to populate a caller-supplied `AnimalDto` instance as if it
-were a `DogDto` instead — and doesn't generate a `ProjectTo{Dest}()` SQL projection (`AM028`) —
-a runtime type-switch can't be expressed as a query-provider-translatable expression tree. The
-imperative `To{Dest}()` method is otherwise a normal, complete mapping method; use it after
-materializing query results if you need the polymorphic dispatch on data that came from a
-projection.
+were a `DogDto` instead.
+
+`ProjectTo{Dest}()` is polymorphic too. The projection is a chain of type tests, most-derived
+first, which EF Core translates to discriminator checks (TPH) or joined-table checks (TPT):
+
+```csharp
+source => source is Dog
+    ? (AnimalDto)new DogDto { Name = ((Dog)source).Name, Breed = ((Dog)source).Breed }
+    : new AnimalDto { Name = source.Name }
+```
+
+The same chain is used wherever the polymorphic mapping appears inside another projection: a
+nested `AnimalDto` property or a `List<AnimalDto>` element. Every derived type's mapped columns
+are selected. This is verified against SQLite for TPH and TPT hierarchies, at the top level, as
+a nested reference and inside a collection. If any derived mapping can't be projected itself
+(e.g. a self-referencing cycle), the polymorphic projection isn't generated (`AM028`); use the
+imperative `To{Dest}()` after materializing the query instead.
 
 The generic dispatcher (`GeneratedMappings.Map<TDestination>(source)`, `IMapper.Map(...)`)
 supports polymorphic dispatch too: a `Dog` handed in as a plain `object`/`Animal` still produces a
@@ -626,6 +913,38 @@ that warning seriously here specifically: unlike most `AM020` cases, which are g
 ignoring it on a polymorphic mapping with an actually-cyclic runtime graph crashes with an
 uncatchable `StackOverflowException` — the depth guard is silently never applied to the
 base-case fallback, so nothing stops the recursion.
+
+### Sharing the base mapping's configuration
+
+By default each derived mapping is independent, so `[MapProperty]`, `[MapUsing]`,
+`[MapCondition]`, `[MapDefault]` and `[MapCollectionKey]` declared for `Animal → AnimalDto` would
+have to be repeated for `Dog → DogDto` and `Cat → CatDto`. Set `InheritConfiguration` to reuse
+them:
+
+```csharp
+[MapTo(typeof(AnimalDto))]
+[MapInclude(typeof(AnimalDto), typeof(Dog), typeof(DogDto), InheritConfiguration = true)]
+[MapUsing(typeof(AnimalDto), nameof(AnimalDto.Owner), nameof(ResolveOwner))]
+public class Animal
+{
+    public int OwnerId { get; set; }
+    public static string ResolveOwner(Animal source) => /* ... */;
+}
+
+[MapTo(typeof(DogDto))] // also maps Owner through Animal.ResolveOwner
+public class Dog : Animal { }
+```
+
+- The base's methods are called as declared: `ResolveOwner(Animal)` accepts a `Dog`, and a
+  condition taking `(Animal, AnimalDto?)` accepts a `DogDto`.
+- A `[MapIgnore(typeof(Animal))]` on a base destination property applies to the derived mapping
+  too.
+- Configuration is replaced per property: if the derived mapping declares any of these attributes
+  for a property, none of the base's configuration for that property is used.
+- It chains across levels, whether the includes are chained or name a deeper type directly:
+  when `Dog → DogDto` includes `Puppy → PuppyDto` with `InheritConfiguration = true`
+  as well, `Puppy → PuppyDto` gets both `Dog`'s and `Animal`'s configuration, the nearer one
+  winning per property.
 
 ## Init-only and record destinations
 
@@ -683,10 +1002,10 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM002 | Info | The SQL projection was skipped because the mapping graph is cyclic; the imperative method is still generated. |
 | AM003 | Error | Incompatible property types — no implicit conversion and no nested mapping declared. |
 | AM004 | Error | `[MapCondition]` references a method that doesn't exist or has the wrong signature. |
-| AM005 | Info | A `[MapCondition]`-gated property was left out of the SQL projection (still honored by the imperative mapper). |
+| AM005 | Info | A `[MapCondition]`-gated property was left out of the SQL projection (still honored by the imperative mapper); set `IncludeInProjection` to keep it. |
 | AM006 | Warning | The destination has no usable constructor (no parameterless constructor, and no constructor whose parameters all resolve to already-mapped, unconditioned properties) — the mapping was skipped entirely. |
 | AM007 | Warning | `[MapCondition]` on an `init`-only destination property isn't supported — the property was left out. |
-| AM008 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because the destination has `init`-only properties. |
+| AM008 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because the destination has `init`-only properties or is built through a constructor (e.g. a positional record). |
 | AM009 | Error | `[MapUsing]` references a method that doesn't exist or has the wrong signature/return type. |
 | AM010 | Warning | A destination property's name matched more than one valid naming-convention-flattening path — left unmapped rather than guessed. Add a `[MapProperty]` naming the specific dotted path (e.g. `"HomeAddress.City"`) to state which one. |
 | AM011 | Warning | The same source/destination pair was declared more than once (`[MapTo]` and/or `[MapFrom]`, including a `GenerateReverse`-implied pair colliding with an explicit declaration). Only the last one encountered is used. |
@@ -703,12 +1022,22 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM022 | Info | An automatic `enum` → `string` conversion (via `.ToString()`) was left out of the SQL projection — most query providers can't translate it. The imperative mapper still applies it. |
 | AM023 | Info | An `ImmutableArray<T>`/`ObservableCollection<T>` destination property was left out of the SQL projection — not confirmed translatable by SQL query providers. The imperative mapper still materializes it. |
 | AM024 | Warning | `GenerateReverse` was combined with `[MapInclude]`, which isn't supported — reversing a type-switch has no runtime-type signal to switch back on without a discriminator property. The forward mapping is still generated. |
-| AM025 | Error | A `[MapInclude]`'s derived source/destination type doesn't derive directly (one level) from the base mapping's own source/destination — that include was skipped. |
+| AM025 | Error | A `[MapInclude]`'s derived source/destination type doesn't derive from the base mapping's own source/destination — that include was skipped. |
 | AM026 | Error | A `[MapInclude]`'s derived pair has no `[MapTo]`/`[MapFrom]` declaration of its own — that include was skipped. |
 | AM027 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because it's a polymorphic `[MapInclude]` mapping. |
-| AM028 | Info | The SQL projection was skipped because it's a polymorphic `[MapInclude]` mapping — a runtime type-switch can't be expressed as a translatable expression. |
+| AM028 | Info | A polymorphic `[MapInclude]` mapping's SQL projection wasn't generated because one of its derived mappings (or the base mapping) can't be projected. |
 | AM029 | Warning | The same derived source type is named by more than one `[MapInclude]` on this mapping — only the last one is used. |
 | AM030 | Warning | A `[MapUsing]`'s `InlineInProjection = true` couldn't inline the converter's body (not a single expression, or it references something that can't be safely inlined) — the projection falls back to a method call instead. |
+| AM031 | Error | A `[MapCollectionKey]` can't be applied — the property isn't a mapped element collection, its type doesn't support `Add`/`Remove`, a key property is missing or its types don't convert, or the element (or owning) mapping has no two-argument overload to update existing items with. The message gives the specific reason. |
+| AM032 | Info | A mapping sets `UpdateNestedInPlace`, but a nested property is still replaced, because its destination is a value type or the nested mapping has no two-argument overload. |
+| AM033 | Error | A nested, collection-element or `[MapInclude]` mapping declares a `Context` that the calling mapping can't pass on: it has no `Context`, or one that isn't implicitly convertible. |
+| AM034 | Info | A property is left out of the `ProjectTo{Dest}` projection because its `[MapUsing]` converter takes the mapping context and has no `ProjectUsing` method. |
+| AM035 | Info | A mapping with a `Context` isn't reachable through `GeneratedMappings.Map`, `IMapper` or interceptors; call `To{Dest}(source, context)` directly. |
+| AM036 | Info | A property on a `SkipNullSourceValues` mapping has a `[MapDefault]`, so a null source value is replaced by the default instead of being skipped. |
+| AM037 | Warning | A `[MapCondition]` sets `IncludeInProjection`, but its method takes the destination or the mapping context, or its body can't be inlined — the property is left out of the projection (`AM005`). |
+| AM038 | Error | A `[MapUsing]` or `[MapCondition]` method, or a type containing it, is `private` or `protected`, so generated code can't call it — the property is skipped. Make it `internal` or `public`. |
+| AM039 | Warning | A `[MapIgnoreProperty]` names a property the destination doesn't have. |
+| AM040 | Info | A nested or element property uses a mapping generated in a referenced project, so it was left out of the SQL projection (the imperative mapper still maps it). |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.
@@ -728,6 +1057,33 @@ dotnet_diagnostic.AM019.severity = none
 `severity` accepts `error`, `warning`, `suggestion`, `silent`, or `none` (fully disabled). This is
 standard `.editorconfig`/Roslyn behavior, not anything AnvilMap-specific — the same syntax works
 for any analyzer's diagnostics, `AMxxx` or otherwise.
+
+## Multi-project solutions
+
+Every project that declares mappings gets its own generated class, so a solution can declare
+mappings in several projects, for example a domain library and the web app that references it.
+
+- **Extension methods work across projects.** Code in the app can call `address.ToAddressDto()`
+  even when that mapping is declared in a referenced library.
+- **Nested properties and collection elements can use a referenced project's mapping.** If the
+  library declares `Address → AddressDto`, the app's `User → UserDto` maps
+  `User.HomeAddress → UserDto.HomeAddress` and `List<Address> → List<AddressDto>` by calling the
+  library's generated method. `UpdateNestedInPlace` and `[MapCollectionKey]` work too, when the
+  library's mapping has a two-argument overload.
+- **But not in SQL projections, yet.** The library's mapping is compiled code, so its property
+  list can't be inlined into the app's `ProjectTo{Dest}()`. The property is left out of the
+  projection and reported as `AM040` (Info). If you need it in the projection, declare that
+  mapping in the project that does the projecting.
+- **The dispatcher, `IMapper` and `AddAnvilMap()` in a project cover its own mappings and those
+  of every project it references**, so register `IMapper` once in the composition root. A project
+  that references mapping projects but declares none of its own still gets a dispatcher and
+  `AnvilMapService` for them.
+- `GeneratedMappings` and `AnvilMapService` are `internal`, so another project can't name your
+  `AnvilMapService` type directly. Pass it around as `IMapper` instead. (With `InternalsVisibleTo`
+  between two projects that both declare mappings, each sees the other's internal copies: you get a
+  CS0436 warning, and `AddAnvilMap()` becomes ambiguous, so register `AnvilMapService` directly.)
+- A mapping that takes a [mapping context](#passing-a-mapping-context) isn't used for a
+  referenced project's nested properties; declare it in the referencing project instead.
 
 ## Native AOT
 
@@ -793,8 +1149,7 @@ manual `.csproj` edits required.
 ## What it doesn't do
 
 Straightforward entity↔DTO shapes are the target use case. Not supported: dictionary mapping,
-transitive (multi-level) polymorphic dispatch (`[MapInclude]` only sees one level of inheritance —
-see "Polymorphic mapping" above), async mapping, before/after-map hooks, or DI-injected custom
-converters (`[MapUsing]` is static-only, by design — no runtime service resolution, matching the
-"no runtime cost, no runtime surprises" goal). `MaxDepth` only guards direct self-reference, not
-a cycle spanning two different `[MapTo]` declarations.
+async mapping, or before/after-map hooks. Converters are static and services are never resolved
+at runtime; pass them in through a mapping context (see "Passing a mapping context" above).
+`MaxDepth` only guards direct self-reference, not a cycle spanning two different `[MapTo]`
+declarations.

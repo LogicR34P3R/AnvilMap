@@ -4,6 +4,93 @@ All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Keyed collection updates via `[MapCollectionKey]`.** The two-argument
+  `To{Dest}(source, destination)` overload can now update a collection property in place: items
+  are matched by key and mapped onto (keeping their identity, e.g. EF Core tracked entities), new
+  items are added, and unmatched existing items are removed or, with
+  `OnUnmatched = UnmatchedItemBehavior.Keep`, kept. New diagnostic AM031 reports declarations that
+  can't be applied.
+- **Update nested objects in place with `UpdateNestedInPlace = true`** on `[MapTo]`/`[MapFrom]`.
+  The two-argument overload then maps each nested object onto the destination's existing instance
+  instead of replacing it. New info diagnostic AM032 reports nested properties that still have to
+  be replaced.
+- **Typed mapping context with `Context = typeof(T)`** on `[MapTo]`/`[MapFrom]`. The generated
+  methods become `To{Dest}(source, context)` and `To{Dest}(source, destination, context)`;
+  `[MapUsing]` converters may take `(TSource, TContext)` and `[MapCondition]` methods may take the
+  context as their last parameter, so converters can use runtime state and services passed in by
+  the caller. The context flows on to nested, element and `[MapInclude]` mappings that declare
+  one. New diagnostics: AM033 (Error, a called mapping needs a context the caller can't supply),
+  AM034 (Info, context converter left out of a projection) and AM035 (Info, context mappings
+  aren't covered by `GeneratedMappings.Map`/`IMapper`/interceptors).
+- **Partial updates with `SkipNullSourceValues = true`** on `[MapTo]`/`[MapFrom]`. A source
+  property whose value is `null` at runtime leaves the destination property unchanged, including
+  flattened paths with a null segment, converter results, nested in-place updates and keyed
+  collections. New info diagnostic AM036 reports properties whose `[MapDefault]` takes precedence.
+- **Inherit base configuration with `[MapInclude(..., InheritConfiguration = true)]`.** The
+  derived mapping reuses the base mapping's `[MapProperty]`, `[MapUsing]`, `[MapCondition]`,
+  `[MapDefault]`, `[MapCollectionKey]` and source-scoped `[MapIgnore]`. The derived mapping's own
+  attributes replace the base's per property, and inheritance chains through nested includes.
+- **Multi-level `[MapInclude]` hierarchies.** A base mapping can include a type derived through
+  intermediate types (`Puppy : Dog : Animal`) directly; switch arms are ordered most-derived first.
+  The generic dispatcher and `IMapper` now also dispatch types reached through chained includes
+  (`Animal` includes `Dog`, `Dog` includes `Puppy`), which previously threw.
+- **Projection-only converters with `[MapUsing(..., ProjectUsing = nameof(M))]`.** `ProjectTo{Dest}`
+  calls (or, with `InlineInProjection`, inlines) `M` instead of the converter, so untranslatable
+  in-memory logic can have a SQL-friendly twin. A context-taking converter with one stays in the
+  projection.
+- **Polymorphic SQL projections.** A `[MapInclude]` mapping now gets a `ProjectTo{Dest}()` built
+  from type tests (`source is Dog ? (AnimalDto)new DogDto { ... } : ...`), and other projections
+  that reference it, as a nested property or a collection element, no longer lose their whole
+  projection. Verified against SQLite for TPH and TPT hierarchies in a new
+  `AnvilMap.ProjectionTranslationTests` project. AM028 now only reports a polymorphic projection
+  that can't be built because a derived mapping can't be projected.
+- **Conditions in projections with `[MapCondition(..., IncludeInProjection = true)]`.** The
+  condition's body is inlined and the property projects as `(condition) ? value : fallback` (a SQL
+  `CASE`), falling back to the `[MapDefault]` value or `default`. New warning AM037 reports
+  conditions that can't be projected (they take the destination or context, or can't be inlined).
+- **Configuration classes with `[MapBetween(typeof(Source), typeof(Destination))]`.** One mapping
+  pair per class, for types that can't carry mapping attributes themselves. Companion attributes
+  and converter/condition methods live on the class, and the generated methods are the same as
+  for `[MapTo]`. New `[MapIgnoreProperty(typeof(Dest), nameof(Dest.Prop))]` ignores a
+  destination property from the declaring type (it also works next to `[MapTo]`/`[MapFrom]`), with
+  warning AM039 for a name the destination doesn't have.
+- **Multi-project solutions.** Each project's mapping methods now live on its own public
+  `AnvilMap.GeneratedMappings_{Assembly}` class, so several projects can declare mappings without
+  their generated types colliding (CS0436 before). A nested or element property can use a
+  mapping generated in a referenced project (left out of SQL projections, with new Info AM040).
+  The dispatcher and `IMapper` in each project cover its own mappings and those of every project
+  it references, including a project with no mappings of its own.
+- **`services.AddAnvilMap()`**, emitted when the project references
+  `Microsoft.Extensions.DependencyInjection.Abstractions`. It registers `AnvilMapService` as the
+  singleton `IMapper` (`TryAdd`, so a second call or an existing registration wins).
+
+### Changed
+
+- **`GeneratedMappings` and `AnvilMapService` are now `internal`**, and the `To{Dest}()`,
+  `ProjectTo{Dest}()` and projection-field members moved to `GeneratedMappings_{Assembly}`.
+  Extension-method calls, `GeneratedMappings.Map(...)`, `GeneratedMappings.{X}To{Y}Projection`
+  and `new AnvilMapService()` keep compiling within the declaring project. What breaks: naming
+  `AnvilMapService` from another project (use `IMapper` or `AddAnvilMap()` there), calling an
+  extension method in static form (`GeneratedMappings.ToUserDto(user)`), and reflection on
+  `AnvilMap.GeneratedMappings` for the `To{Dest}()` methods.
+
+### Fixed
+
+- A `private` or `protected` `[MapUsing]`/`[MapCondition]` method (or one on a private nested
+  type) produced generated code that didn't compile. It's now reported as error AM038 and the
+  property is skipped.
+- A destination with no usable constructor and no init-only property was emitted as
+  `new Dest()` and failed to compile (CS7036); it's now skipped with AM006 like other
+  unconstructible destinations.
+- A mutable destination built through a matched constructor no longer makes the dispatcher and
+  interceptors reference a two-argument overload that was never generated (CS1501).
+- A projection that left out a constructor argument (e.g. an enum converted to string, AM022)
+  crashed the generator with a `KeyNotFoundException`; the argument now gets its type's default.
+
 ## [1.1.0] - 2026-09-01
 
 ### Added

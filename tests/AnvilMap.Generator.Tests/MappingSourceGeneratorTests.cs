@@ -610,7 +610,7 @@ public sealed class PostDto
         // The IMapper dispatcher/service are untouched by this feature — they just call the
         // (now-conditional) ToPostDto extension method, so they honor the condition for free.
         Assert.Contains("[(typeof(global::Sample.Post), typeof(global::Sample.PostDto))] = s => ((global::Sample.Post)s).ToPostDto(),", result.GeneratedSource);
-        Assert.Contains("public sealed class AnvilMapService : global::AnvilMap.IMapper", result.GeneratedSource);
+        Assert.Contains("internal sealed class AnvilMapService : global::AnvilMap.IMapper", result.GeneratedSource);
         Assert.Contains("if (global::Sample.Post.ShouldMapBody(source))", result.GeneratedSource);
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
     }
@@ -698,6 +698,61 @@ public sealed record UserDto(int Id, string Name);
         Assert.DoesNotContain("ToUserDto(this global::Sample.User source, global::Sample.UserDto destination)", result.GeneratedSource);
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM008");
         Assert.DoesNotContain(result.GeneratorDiagnostics, d => d.Id == "AM006");
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+    }
+
+    [Fact]
+    public void MutableDestination_WithNoUsableConstructor_ReportsAM006AndSkipsMapping()
+    {
+        var result = GeneratorTestHelper.Run(@"
+using AnvilMap;
+
+namespace Sample;
+
+[MapTo(typeof(UserDto))]
+public sealed class User
+{
+    public int Id { get; set; }
+}
+
+public sealed class UserDto
+{
+    public UserDto(int identifier) { Id = identifier; }
+    public int Id { get; set; }
+}
+");
+
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM006");
+        Assert.DoesNotContain("ToUserDto", result.GeneratedSource ?? "");
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+    }
+
+    [Fact]
+    public void MutableDestination_BuiltThroughConstructor_OmitsTwoArgOverloadEverywhere()
+    {
+        var result = GeneratorTestHelper.Run(@"
+using AnvilMap;
+
+namespace Sample;
+
+[MapTo(typeof(UserDto))]
+public sealed class User
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = """";
+}
+
+public sealed class UserDto
+{
+    public UserDto(int Id) { this.Id = Id; }
+    public int Id { get; set; }
+    public string Name { get; set; } = """";
+}
+");
+
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM008");
+        Assert.Contains("new global::Sample.UserDto(source.Id)", result.GeneratedSource);
+        Assert.DoesNotContain("ToUserDto((global::Sample.UserDto)d)", result.GeneratedSource);
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
     }
 
@@ -3339,7 +3394,7 @@ public sealed class UserDto
         Assert.Contains(
             "[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2026\"",
             source);
-        Assert.Contains("static GeneratedMappings()", source);
+        Assert.Contains("static GeneratedMappings_AnvilMap_Generator_Tests_Target()", source);
         Assert.Contains(
             "UserToUserDtoProjection = source => new global::Sample.UserDto { Id = source.Id };",
             source);
@@ -3382,7 +3437,7 @@ public sealed class PostDto
         Assert.NotNull(result.GeneratedSource);
         var source = result.GeneratedSource!;
 
-        Assert.Single(Regex.Matches(source, "static GeneratedMappings\\(\\)"));
+        Assert.Single(Regex.Matches(source, "static GeneratedMappings_AnvilMap_Generator_Tests_Target\\(\\)"));
         Assert.Contains("UserToUserDtoProjection = source => new global::Sample.UserDto { Id = source.Id };", source);
         Assert.Contains("PostToPostDtoProjection = source => new global::Sample.PostDto { Id = source.Id };", source);
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);

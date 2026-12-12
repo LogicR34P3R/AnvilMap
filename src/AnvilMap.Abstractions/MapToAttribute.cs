@@ -36,4 +36,36 @@ public sealed class MapToAttribute : Attribute
     /// different <see cref="MapToAttribute"/> declarations.
     /// </summary>
     public int MaxDepth { get; set; }
+
+    /// <summary>
+    /// When <see langword="true"/>, the two-argument <c>To{Dest}(source, destination)</c> overload
+    /// maps each nested object onto the destination's existing instance (keeping its identity,
+    /// e.g. an EF Core tracked entity) instead of replacing it with a new one. A
+    /// <see langword="null"/> destination instance is still replaced, and a <see langword="null"/>
+    /// source sets the destination to <see langword="null"/>. Falls back to replacement, with an
+    /// AM032 diagnostic, for a nested mapping that has no two-argument overload of its own.
+    /// </summary>
+    public bool UpdateNestedInPlace { get; set; }
+
+    /// <summary>
+    /// When <see langword="true"/>, a source property whose value is <see langword="null"/> leaves the
+    /// destination property unchanged instead of overwriting it, so a partial (patch) DTO only
+    /// updates the fields it carries. Applies wherever properties are assigned onto a destination;
+    /// values that go into a constructor or object initializer are still always passed. A property
+    /// with a [MapDefault] substitutes its default instead (AM036).
+    /// </summary>
+    public bool SkipNullSourceValues { get; set; }
+
+    /// <summary>
+    /// A type passed into every generated mapping method as an extra <c>context</c> argument:
+    /// <c>To{Dest}(source, context)</c> and <c>To{Dest}(source, destination, context)</c> replace
+    /// the context-free overloads. <see cref="MapUsingAttribute"/> converters and
+    /// <see cref="MapConditionAttribute"/> conditions may take it as a trailing parameter, and it
+    /// is passed on to nested mappings that declare a compatible <see cref="Context"/> of their
+    /// own. Use it to give conversions state such as preloaded lookups or a repository, without
+    /// any runtime service resolution. A mapping with a context isn't reachable through the
+    /// generic dispatcher or <see cref="IMapper"/>, and a context-taking converter is left out of
+    /// SQL projections.
+    /// </summary>
+    public Type? Context { get; set; }
 }

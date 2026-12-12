@@ -12,45 +12,55 @@ namespace AnvilMap.Generator;
 // [MapFrom]-declared one), in either the one-arg or two-arg accepted signature.
 internal static partial class MappingResolver
 {
-    // Prefers the two-arg (TSource, TDestination?) signature over one-arg when both exist, so
+    // Prefers the signature taking the most (TSource, TDestination?, TContext) arguments, so
     // a condition can inspect the destination's current state. The method itself is looked up
     // on methodHost, but its parameter types must still match source/destination exactly -
     // methodHost only decides *where* the method may be declared, not what it's shaped like.
     private static ConditionResolution ResolveCondition(
+        Compilation compilation,
         INamedTypeSymbol methodHost,
         INamedTypeSymbol source,
         INamedTypeSymbol destination,
         IPropertySymbol destinationProperty,
-        IReadOnlyDictionary<string, string> explicitConditions,
+        IReadOnlyDictionary<string, ExplicitConditionMapping> explicitConditions,
+        ITypeSymbol? context,
         Action<Diagnostic>? report)
     {
-        if (!explicitConditions.TryGetValue(destinationProperty.Name, out var conditionName))
+        if (!explicitConditions.TryGetValue(destinationProperty.Name, out var explicitCondition))
         {
-            return new ConditionResolution(true, null, false);
+            return new ConditionResolution(true, null, false, false);
         }
+
+        var conditionName = explicitCondition.ConditionMethodName;
 
         var candidates = methodHost.GetMembers(conditionName)
             .OfType<IMethodSymbol>()
-            .Where(m => m.IsStatic && m.ReturnType.SpecialType == SpecialType.System_Boolean)
+            .Where(m => m.IsStatic &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length >= 1 &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source))
             .ToArray();
 
-        var twoArg = candidates.FirstOrDefault(m =>
-            m.Parameters.Length == 2 &&
-            SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source) &&
-            SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, destination));
+        bool IsDestination(IParameterSymbol parameter) => SymbolEqualityComparer.Default.Equals(parameter.Type, destination);
+        bool IsContext(IParameterSymbol parameter) => AcceptsContext(compilation, context, parameter.Type);
 
-        if (twoArg is not null)
+        var chosen =
+            candidates.FirstOrDefault(m => m.Parameters.Length == 3 && IsDestination(m.Parameters[1]) && IsContext(m.Parameters[2])) ??
+            candidates.FirstOrDefault(m => m.Parameters.Length == 2 && IsDestination(m.Parameters[1])) ??
+            candidates.FirstOrDefault(m => m.Parameters.Length == 2 && IsContext(m.Parameters[1])) ??
+            candidates.FirstOrDefault(m => m.Parameters.Length == 1);
+
+        if (chosen is not null && ReportIfInaccessible(chosen, destinationProperty, source, report))
         {
-            return new ConditionResolution(true, conditionName, true);
+            return new ConditionResolution(false, null, false, false);
         }
 
-        var oneArg = candidates.FirstOrDefault(m =>
-            m.Parameters.Length == 1 &&
-            SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source));
-
-        if (oneArg is not null)
+        if (chosen is not null)
         {
-            return new ConditionResolution(true, conditionName, false);
+            var acceptsDestination = chosen.Parameters.Length >= 2 && IsDestination(chosen.Parameters[1]);
+            var acceptsContext = chosen.Parameters.Length == 3 || (chosen.Parameters.Length == 2 && !acceptsDestination);
+
+            return new ConditionResolution(true, conditionName, acceptsDestination, acceptsContext, chosen, explicitCondition.IncludeInProjection);
         }
 
         // Properties let AnvilMap.CodeFixes locate the method-host type (where the stub
@@ -68,12 +78,15 @@ internal static partial class MappingResolver
             conditionName,
             destination.ToDisplayString()));
 
-        return new ConditionResolution(false, null, false);
+        return new ConditionResolution(false, null, false, false);
     }
 
-    // Success = false means AM004 was already reported; caller skips the property.
+    // Success = false means AM004 or AM038 was already reported; caller skips the property.
     private readonly record struct ConditionResolution(
         bool Success,
         string? MethodName,
-        bool AcceptsDestination);
+        bool AcceptsDestination,
+        bool AcceptsContext,
+        IMethodSymbol? Method = null,
+        bool IncludeInProjection = false);
 }

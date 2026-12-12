@@ -65,7 +65,10 @@ dotnet add package AnvilMap.Generator
 
 That's the only package to add — it pulls in `AnvilMap.Abstractions` (the attributes and
 `IMapper`) automatically, and the IDE code fixes ship bundled inside it too. Add it to whichever
-project contains your `[MapTo]`/`[MapFrom]`-annotated types.
+project contains your `[MapTo]`/`[MapFrom]`/`[MapBetween]`-annotated types. Several projects in a
+solution can each declare mappings; register `IMapper` once in the composition root with
+`services.AddAnvilMap()` and it covers all of them (see USAGE.md's
+**[Multi-project solutions](USAGE.md#multi-project-solutions)**).
 
 ## Quick start
 
@@ -99,11 +102,12 @@ The rest of this page is a short tour of what else is available, each pointing a
 
 ## Mapping declaration
 
-The mapping configuration lives on the mapping declaration — either the source type (`[MapTo]`)
-or the destination type (`[MapFrom]`) — never on either DTO/entity property. For each declared
-mapping, the generator emits an imperative `To{Dest}()` method, an EF Core-translatable SQL
-projection, and entries in the generic `Map<T>`/`IMapper` dispatcher; see USAGE.md's
-**[What gets generated](USAGE.md#what-gets-generated)** table for the exact list.
+The mapping configuration lives on the mapping declaration — the source type (`[MapTo]`), the
+destination type (`[MapFrom]`) or a configuration class (`[MapBetween]`) — never on either
+DTO/entity property. For each declared mapping, the generator emits an imperative `To{Dest}()`
+method, an EF Core-translatable SQL projection, and entries in the generic `Map<T>`/`IMapper`
+dispatcher; see USAGE.md's **[What gets generated](USAGE.md#what-gets-generated)** table for the
+exact list.
 
 ### Declaring from the destination side
 
@@ -113,6 +117,15 @@ side. Every companion attribute (`[MapProperty]`, `[MapCondition]`, `[MapUsing]`
 `[MapInclude]`) can move there too, with its `Type` argument flipping to name the source instead.
 See USAGE.md's **[Customizing a mapping](USAGE.md#customizing-a-mapping)** for exactly how that
 works.
+
+### Declaring on a configuration class
+
+When neither type should carry attributes (they live in projects that mustn't reference each
+other, they're generated, or you'd rather keep mappings together by feature), put
+`[MapBetween(typeof(Source), typeof(Dest))]` on a separate class. Companion attributes go there
+too, along with `[MapIgnoreProperty]` in place of `[MapIgnore]`. The generated methods are the
+same as for `[MapTo]`. See USAGE.md's
+**[Configuration classes](USAGE.md#configuration-classes)**.
 
 ### Reverse mappings
 
@@ -143,8 +156,9 @@ and what happens when a name resolves more than one way.
 ### Polymorphic mapping
 
 `[MapInclude]` lets a base mapping dispatch on the source's runtime type, so a `Dog` produces a
-`DogDto` carrying `Breed`, not a base `AnimalDto` missing it. Imperative and generic-dispatcher
-only — it can't become a SQL projection or a two-argument overload. See USAGE.md's
+`DogDto` carrying `Breed`, not a base `AnimalDto` missing it. Hierarchies can be several levels
+deep, and `ProjectTo{Dest}()` projects them too (as SQL type tests); there's no two-argument
+overload. See USAGE.md's
 **[Polymorphic mapping](USAGE.md#polymorphic-mapping)** for the full write-up, including a
 `MaxDepth` interaction worth reading carefully if your hierarchy is also self-referential.
 
@@ -198,7 +212,7 @@ reasoning and measured numbers.
 
 ## Project layout
 
-- `src/AnvilMap.Abstractions` — attributes (`MapTo`, `MapFrom`, `MapProperty`, `MapIgnore`, `MapCondition`, `MapUsing`, `MapDefault`, `MapInclude`) and the `IMapper` interface.
+- `src/AnvilMap.Abstractions` — attributes (`MapTo`, `MapFrom`, `MapBetween`, `MapProperty`, `MapIgnore`, `MapIgnoreProperty`, `MapCondition`, `MapUsing`, `MapDefault`, `MapInclude`, `MapCollectionKey`) and the `IMapper` interface.
 - `src/AnvilMap.Generator` — the incremental source generator.
 - `src/AnvilMap.CodeFixes` — IDE code fixes for the diagnostics that have an unambiguous mechanical fix (`AM001` — add `[MapIgnore]`; `AM004`/`AM009` — generate a stub method).
 - `src/AnvilMap.CodeFixContracts` — the small `StubMethodDiagnosticProperties` contract shared between the generator (reports AM004/AM009) and the code fix above (reads them back), instead of a hand-matched, string-keyed dictionary on both ends.

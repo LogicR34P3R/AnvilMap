@@ -50,4 +50,14 @@ public sealed class MapUsingAttribute : Attribute
     /// method call, with an <c>AM030</c> diagnostic explaining why. False by default.
     /// </summary>
     public bool InlineInProjection { get; set; }
+
+    /// <summary>
+    /// Optional: the name of a second static method, with the same <c>TDestinationProperty Method(TSource)</c>
+    /// shape and on the same type, used only by <c>.ProjectTo{Dest}()</c> in place of
+    /// <see cref="ConverterMethod"/>. Use it to give a query provider a translatable equivalent of
+    /// in-memory logic (a dictionary lookup, a context-taking converter, an enum label). Keeping the
+    /// two methods consistent is up to you. <see cref="InlineInProjection"/> applies to this method
+    /// when set.
+    /// </summary>
+    public string? ProjectUsing { get; set; }
 }

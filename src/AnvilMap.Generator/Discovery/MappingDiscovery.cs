@@ -18,13 +18,24 @@ internal static class MappingDiscovery
     // and any named condition/converter method are looked up (MethodHostSymbol) - only which
     // side is Source vs Destination in the resulting declaration differs.
     public static ImmutableArray<MappingDeclaration> Discover(GeneratorAttributeSyntaxContext context)
-        => DiscoverCore(context, GeneratorConstants.MapToAttribute, declaringSideIsSource: true);
+        => DiscoverCore(context, GeneratorConstants.MapToAttribute, DeclaringSide.Source);
 
     public static ImmutableArray<MappingDeclaration> DiscoverFrom(GeneratorAttributeSyntaxContext context)
-        => DiscoverCore(context, GeneratorConstants.MapFromAttribute, declaringSideIsSource: false);
+        => DiscoverCore(context, GeneratorConstants.MapFromAttribute, DeclaringSide.Destination);
+
+    // [MapBetween] names both sides; the decorated class is only the method host.
+    public static ImmutableArray<MappingDeclaration> DiscoverBetween(GeneratorAttributeSyntaxContext context)
+        => DiscoverCore(context, GeneratorConstants.MapBetweenAttribute, DeclaringSide.Neither);
+
+    private enum DeclaringSide
+    {
+        Source,
+        Destination,
+        Neither,
+    }
 
     private static ImmutableArray<MappingDeclaration> DiscoverCore(
-        GeneratorAttributeSyntaxContext context, string mapAttributeName, bool declaringSideIsSource)
+        GeneratorAttributeSyntaxContext context, string mapAttributeName, DeclaringSide declaringSide)
     {
         if (context.TargetSymbol is not INamedTypeSymbol declaringSymbol)
         {
@@ -51,6 +62,14 @@ internal static class MappingDiscovery
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapDefaultAttribute)
             .ToArray();
 
+        var mapCollectionKeyAttributes = declaringSymbol.GetAttributes()
+            .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapCollectionKeyAttribute)
+            .ToArray();
+
+        var mapIgnorePropertyAttributes = declaringSymbol.GetAttributes()
+            .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIgnorePropertyAttribute)
+            .ToArray();
+
         var mapIncludeAttributes = declaringSymbol.GetAttributes()
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIncludeAttribute)
             .ToArray();
@@ -62,17 +81,23 @@ internal static class MappingDiscovery
         // wholesale.
         foreach (var mapAttribute in mapAttributes)
         {
-            if (mapAttribute.ConstructorArguments.Length != 1 ||
-                mapAttribute.ConstructorArguments[0].Value is not INamedTypeSymbol otherSide)
+            if (!TryGetPair(mapAttribute, declaringSymbol, declaringSide, out var sourceSymbol, out var destinationSymbol))
             {
                 continue;
             }
+
+            // Companion attributes name the destination, except alongside [MapFrom], where
+            // they name the source (the side the attribute's own argument names).
+            var otherSide = declaringSide == DeclaringSide.Destination ? sourceSymbol : destinationSymbol;
+
 
             var explicitProperties = ExtractMatching(mapPropertyAttributes, otherSide, TryCreatePropertyMapping);
             var explicitConditions = ExtractMatching(mapConditionAttributes, otherSide, TryCreateConditionMapping);
             var explicitConverters = ExtractMatching(mapUsingAttributes, otherSide, TryCreateConverterMapping);
             var explicitDefaults = ExtractMatching(mapDefaultAttributes, otherSide, TryCreateDefaultMapping);
             var explicitIncludes = ExtractMatching(mapIncludeAttributes, otherSide, TryCreateIncludeMapping);
+            var explicitCollectionKeys = ExtractMatching(mapCollectionKeyAttributes, otherSide, TryCreateCollectionKeyMapping, argumentCount: 4);
+            var explicitIgnores = ExtractMatching(mapIgnorePropertyAttributes, otherSide, a => a.ConstructorArguments[1].Value as string, argumentCount: 2);
 
             var generateReverse = mapAttribute.NamedArguments
                 .FirstOrDefault(x => x.Key == "GenerateReverse")
@@ -82,8 +107,18 @@ internal static class MappingDiscovery
                 .FirstOrDefault(x => x.Key == "MaxDepth")
                 .Value.Value as int? ?? 0;
 
-            var sourceSymbol = declaringSideIsSource ? declaringSymbol : otherSide;
-            var destinationSymbol = declaringSideIsSource ? otherSide : declaringSymbol;
+            var updateNestedInPlace = mapAttribute.NamedArguments
+                .FirstOrDefault(x => x.Key == "UpdateNestedInPlace")
+                .Value.Value as bool? ?? false;
+
+            var skipNullSourceValues = mapAttribute.NamedArguments
+                .FirstOrDefault(x => x.Key == "SkipNullSourceValues")
+                .Value.Value as bool? ?? false;
+
+            var contextType = mapAttribute.NamedArguments
+                .FirstOrDefault(x => x.Key == "Context")
+                .Value.Value as ITypeSymbol;
+
 
             result.Add(new MappingDeclaration(
                 TypeModel.From(sourceSymbol),
@@ -97,18 +132,56 @@ internal static class MappingDiscovery
                 explicitConverters,
                 explicitDefaults,
                 maxDepth,
-                explicitIncludes));
+                explicitIncludes,
+                explicitCollectionKeys,
+                updateNestedInPlace,
+                contextType is null ? null : TypeModel.From(contextType),
+                contextType,
+                skipNullSourceValues,
+                explicitIgnores));
         }
 
         return result.ToImmutable();
     }
 
+    private static bool TryGetPair(
+        AttributeData mapAttribute,
+        INamedTypeSymbol declaringSymbol,
+        DeclaringSide declaringSide,
+        out INamedTypeSymbol sourceSymbol,
+        out INamedTypeSymbol destinationSymbol)
+    {
+        sourceSymbol = destinationSymbol = declaringSymbol;
+        var arguments = mapAttribute.ConstructorArguments;
+
+        switch (declaringSide)
+        {
+            case DeclaringSide.Neither when arguments.Length == 2 &&
+                                            arguments[0].Value is INamedTypeSymbol source &&
+                                            arguments[1].Value is INamedTypeSymbol destination:
+                sourceSymbol = source;
+                destinationSymbol = destination;
+                return true;
+
+            case DeclaringSide.Source when arguments.Length == 1 && arguments[0].Value is INamedTypeSymbol mapToDestination:
+                destinationSymbol = mapToDestination;
+                return true;
+
+            case DeclaringSide.Destination when arguments.Length == 1 && arguments[0].Value is INamedTypeSymbol mapFromSource:
+                sourceSymbol = mapFromSource;
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
     // Shared by all four companion-attribute kinds below: each one's ConstructorArguments[0]
     // must match the current [MapTo]/[MapFrom]'s own other-side type before the rest of its
     // arguments are even looked at - project returns null for anything that doesn't match or
-    // doesn't parse, and is only ever called with three-argument attribute shapes.
+    // doesn't parse.
     private static List<T> ExtractMatching<T>(
-        AttributeData[] attributes, INamedTypeSymbol otherSide, Func<AttributeData, T?> project)
+        AttributeData[] attributes, INamedTypeSymbol otherSide, Func<AttributeData, T?> project, int argumentCount = 3)
         where T : class
     {
         var result = new List<T>();
@@ -117,7 +190,7 @@ internal static class MappingDiscovery
         {
             // Defensive against invalid intermediate states (e.g. mid-edit in the IDE) - the
             // generator runs on every keystroke.
-            if (attribute.ConstructorArguments.Length != 3 ||
+            if (attribute.ConstructorArguments.Length != argumentCount ||
                 attribute.ConstructorArguments[0].Value is not INamedTypeSymbol candidateOtherSide ||
                 !SymbolEqualityComparer.Default.Equals(otherSide, candidateOtherSide))
             {
@@ -150,7 +223,10 @@ internal static class MappingDiscovery
         var conditionMethod = attribute.ConstructorArguments[2].Value?.ToString();
 
         return !string.IsNullOrWhiteSpace(destinationProperty) && !string.IsNullOrWhiteSpace(conditionMethod)
-            ? new ExplicitConditionMapping(destinationProperty!, conditionMethod!)
+            ? new ExplicitConditionMapping(
+                destinationProperty!,
+                conditionMethod!,
+                attribute.NamedArguments.FirstOrDefault(x => x.Key == "IncludeInProjection").Value.Value as bool? ?? false)
             : null;
     }
 
@@ -164,7 +240,11 @@ internal static class MappingDiscovery
             .Value.Value as bool? ?? false;
 
         return !string.IsNullOrWhiteSpace(destinationProperty) && !string.IsNullOrWhiteSpace(converterMethod)
-            ? new ExplicitConverterMapping(destinationProperty!, converterMethod!, inlineInProjection)
+            ? new ExplicitConverterMapping(
+                destinationProperty!,
+                converterMethod!,
+                inlineInProjection,
+                attribute.NamedArguments.FirstOrDefault(x => x.Key == "ProjectUsing").Value.Value as string)
             : null;
     }
 
@@ -180,6 +260,23 @@ internal static class MappingDiscovery
             : null;
     }
 
+    private static ExplicitCollectionKeyMapping? TryCreateCollectionKeyMapping(AttributeData attribute)
+    {
+        var destinationProperty = attribute.ConstructorArguments[1].Value?.ToString();
+        var sourceElementKey = attribute.ConstructorArguments[2].Value?.ToString();
+        var destinationElementKey = attribute.ConstructorArguments[3].Value?.ToString();
+
+        var onUnmatched = attribute.NamedArguments
+            .FirstOrDefault(x => x.Key == "OnUnmatched")
+            .Value.Value as int? ?? 0;
+
+        return !string.IsNullOrWhiteSpace(destinationProperty) &&
+               !string.IsNullOrWhiteSpace(sourceElementKey) &&
+               !string.IsNullOrWhiteSpace(destinationElementKey)
+            ? new ExplicitCollectionKeyMapping(destinationProperty!, sourceElementKey!, destinationElementKey!, RemoveUnmatched: onUnmatched == 0)
+            : null;
+    }
+
     private static ExplicitIncludeMapping? TryCreateIncludeMapping(AttributeData attribute)
     {
         if (attribute.ConstructorArguments[1].Value is not INamedTypeSymbol derivedSource ||
@@ -192,7 +289,8 @@ internal static class MappingDiscovery
             TypeModel.From(derivedSource),
             TypeModel.From(derivedDestination),
             derivedSource,
-            derivedDestination);
+            derivedDestination,
+            attribute.NamedArguments.FirstOrDefault(x => x.Key == "InheritConfiguration").Value.Value as bool? ?? false);
     }
 
     // A [MapDefault] constant is limited to what Roslyn allows as an attribute argument:

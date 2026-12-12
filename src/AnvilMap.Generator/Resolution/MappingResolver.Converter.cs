@@ -21,13 +21,14 @@ internal static partial class MappingResolver
         INamedTypeSymbol source,
         IPropertySymbol destinationProperty,
         string converterMethodName,
+        ITypeSymbol? context,
         Action<Diagnostic>? report)
     {
         var candidates = methodHost.GetMembers(converterMethodName)
             .OfType<IMethodSymbol>()
-            .Where(m => m.IsStatic &&
-                m.Parameters.Length == 1 &&
-                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source))
+            .Where(m => m.IsStatic && m.Parameters.Length >= 1 &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source) &&
+                (m.Parameters.Length == 1 || (m.Parameters.Length == 2 && AcceptsContext(compilation, context, m.Parameters[1].Type))))
             .ToArray();
 
         var match = candidates.FirstOrDefault(m =>
@@ -41,7 +42,7 @@ internal static partial class MappingResolver
 
         if (match is not null)
         {
-            return match;
+            return ReportIfInaccessible(match, destinationProperty, source, report) ? null : match;
         }
 
         report?.Invoke(Diagnostic.Create(
@@ -59,5 +60,31 @@ internal static partial class MappingResolver
             destinationProperty.Type.ToDisplayString()));
 
         return null;
+    }
+
+    // True (and AM038 reported) when generated code couldn't call the method: it, or a type
+    // containing it, is private or protected.
+    private static bool ReportIfInaccessible(
+        IMethodSymbol method,
+        IPropertySymbol destinationProperty,
+        INamedTypeSymbol source,
+        Action<Diagnostic>? report)
+    {
+        for (ISymbol? current = method; current is not null and not INamespaceSymbol; current = current.ContainingSymbol)
+        {
+            if (current.DeclaredAccessibility is Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal)
+            {
+                report?.Invoke(Diagnostic.Create(
+                    Diagnostics.MethodNotAccessibleFromGeneratedCode,
+                    destinationProperty.Locations.FirstOrDefault() ?? Location.None,
+                    $"{method.ContainingType.ToDisplayString()}.{method.Name}",
+                    destinationProperty.Name,
+                    source.ToDisplayString(),
+                    destinationProperty.ContainingType.ToDisplayString()));
+                return true;
+            }
+        }
+
+        return false;
     }
 }

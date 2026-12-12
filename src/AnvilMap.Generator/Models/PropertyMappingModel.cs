@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace AnvilMap.Generator;
 
 // One resolved destination property. A flat record covering every Kind, so several fields
@@ -34,4 +36,22 @@ internal sealed record PropertyMappingModel(
     EnumConversionKind? EnumConversion = null,
     // Set only for Kind == Enumerable - None unless the source property's own declared type is
     // exactly List<T> or an array, whose Count/Length is cheap without enumerating.
-    SourceCountAccessor SourceCountAccessor = SourceCountAccessor.None);
+    SourceCountAccessor SourceCountAccessor = SourceCountAccessor.None,
+    // Set only for Kind == Enumerable with a validated [MapCollectionKey].
+    CollectionKeyModel? CollectionKey = null,
+    // Set only for Kind == Nested, when the mapping opted into UpdateNestedInPlace.
+    bool UpdateNestedInPlace = false,
+    // The nested/element mapping this property calls takes the context, so it's passed on.
+    bool PassContext = false,
+    bool ConverterAcceptsContext = false,
+    bool ConditionAcceptsContext = false,
+    // Source paths (the property itself, or each nullable segment of a flattened path) that are
+    // null-checked before assigning, so a null leaves the destination unchanged.
+    IReadOnlyList<string>? SkipNullSourcePaths = null,
+    bool SkipNullConvertedValue = false,
+    // Set only for Kind == Converted with [MapUsing(ProjectUsing = ...)] - called by the projection instead.
+    string? ProjectionConverterMethodName = null,
+    // Set only with [MapCondition(IncludeInProjection = true)] and an inlinable one-arg condition.
+    string? InlinedConditionProjectionTemplate = null,
+    // Set only for Kind == Nested/Enumerable when the called mapping was generated in a referenced project.
+    ReferencedMapping? ReferencedMapping = null);

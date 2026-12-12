@@ -5,30 +5,31 @@ using Microsoft.CodeAnalysis;
 
 namespace AnvilMap.Generator;
 
-// Turns the resolved MappingModel list into GeneratedMappings.g.cs. Split by responsibility:
+// Turns the resolved MappingModel list into GeneratedMappings.g.cs: this project's public
+// GeneratedMappings_{Assembly} class (extension methods, projections, dispatch tables), plus the
+// internal GeneratedMappings dispatcher and AnvilMapService. Split by responsibility:
 //   - MappingEmitter.Imperative.cs  - the To{Dest}() extension methods.
 //   - MappingEmitter.Projection.cs  - the ProjectTo{Dest}() IQueryable extension methods.
-//   - MappingEmitter.Dispatcher.cs  - the runtime dispatcher and IMapper service.
-// AM006 (below) is the one whole-mapping rejection, checked here since it needs three fields
-// together (DestinationIsInitOnly, DestinationHasParameterlessConstructor,
-// ConstructorParameterProperties).
+//   - MappingEmitter.Dispatcher.cs  - the dispatch tables, the dispatcher, IMapper and AddAnvilMap.
+// AM006 (below) is the one whole-mapping rejection, checked here since it needs two fields
+// together (DestinationHasParameterlessConstructor, ConstructorParameterProperties).
 internal static partial class MappingEmitter
 {
     public static string Emit(
         IReadOnlyCollection<MappingModel> mappings,
         ConsumerCapabilities capabilities,
         IReadOnlyCollection<InterceptedMapCall> interceptedCalls,
+        GeneratedTypeNames typeNames,
         Action<Diagnostic>? report = null)
     {
         var validMappings = new List<MappingModel>();
 
         foreach (var mapping in mappings)
         {
-            // Init-only property + no parameterless constructor + no matched constructor
-            // (see MappingResolver.TryMatchConstructor) can't be built at all - skipped rather
-            // than emitting code that won't compile.
-            if (HasInitOnlyProperty(mapping) &&
-                !mapping.DestinationHasParameterlessConstructor &&
+            // No parameterless constructor + no matched constructor (see
+            // MappingResolver.TryMatchConstructor) can't be built at all - skipped rather than
+            // emitting code that won't compile.
+            if (!mapping.DestinationHasParameterlessConstructor &&
                 mapping.ConstructorParameterProperties is null)
             {
                 report?.Invoke(Diagnostic.Create(
@@ -42,6 +43,8 @@ internal static partial class MappingEmitter
             validMappings.Add(mapping);
         }
 
+        validMappings = ValidateInPlaceUpdates(validMappings, report);
+
         // Keyed lookup for MappingEmitter.Projection.cs to inline a nested/element type's own
         // projection expression instead of calling a method (SQL projections can't call methods).
         var byPair = validMappings.ToDictionary(m => (m.Source.FullyQualifiedName, m.Destination.FullyQualifiedName));
@@ -53,6 +56,9 @@ internal static partial class MappingEmitter
         // compiler error; the returned set lets EmitProjection below tell that case apart from an
         // actual cycle instead of misreporting it as AM002.
         var mappingsWithOrphanedNestedReference = ReportOrphanedNestedMappings(validMappings, byPair, report);
+
+        var dispatchableMappings = ReportContextMappingsNotDispatchable(validMappings, report);
+        var dispatchableByPair = dispatchableMappings.ToDictionary(m => (m.Source.FullyQualifiedName, m.Destination.FullyQualifiedName));
 
         ReportIneffectiveMaxDepth(validMappings, report);
 
@@ -88,77 +94,94 @@ internal static partial class MappingEmitter
         writer.WriteLine();
 
         bool emittedInterceptors;
+        var projectionFields = new List<(string Type, string Name)>();
 
         // File-scoped namespace (`namespace X;`) needs C# 10 - always emit the braced form.
         using (writer.Block("namespace AnvilMap"))
         {
-            using (writer.Block("public static class GeneratedMappings"))
+            if (validMappings.Count > 0)
             {
-                foreach (var mapping in validMappings)
+                writer.Summary("The mapping methods generated for this project. Called as extension methods; the generic dispatcher is <c>GeneratedMappings</c>.");
+                if (capabilities.CanMarkGeneratedMappings)
                 {
-                    EmitMapping(writer, mapping, capabilities, report);
+                    writer.WriteLine("[global::AnvilMap.GeneratedMappings]");
                 }
 
-                // Projection fields have no initializer (see MappingEmitter.Projection.cs) and are
-                // assigned below in one explicit static constructor instead, since an implicit one
-                // can't carry an attribute - needed for the
-                // [DynamicDependency]/[UnconditionalSuppressMessage] pair further down.
-                var projectionFieldInitializers = new List<string>();
-
-                // Destinations whose projection actually emits a trailing `{ Prop = value }` block
-                // (not a pure Expression.New(ctor, args), e.g. a fully constructor-covered record)
-                // - only those need Expression.Bind trim protection.
-                var destinationTypesUsingBind = new HashSet<string>();
-
-                foreach (var mapping in validMappings)
+                using (writer.Block($"public static class {typeNames.MappingsClass}"))
                 {
-                    EmitProjection(writer, mapping, byPair, mappingsWithOrphanedNestedReference, projectionFieldInitializers, destinationTypesUsingBind, report);
-                }
-
-                if (projectionFieldInitializers.Count > 0)
-                {
-                    // The C# compiler compiles a `new Dest { Prop = value }` object-initializer
-                    // inside an Expression<Func<...>> via Expression.Bind(MethodInfo, Expression),
-                    // which is [RequiresUnreferencedCode] and triggers IL2026 under trimming/AOT -
-                    // not something particular to this generator. Only attempted when the
-                    // consumer's compilation has these types (net6+, see
-                    // ConsumerCapabilities.CanSuppressTrimWarnings); older consumers can't run the
-                    // trim/AOT analyzer anyway, so there's nothing to suppress.
-                    if (capabilities.CanSuppressTrimWarnings && destinationTypesUsingBind.Count > 0)
+                    foreach (var mapping in validMappings)
                     {
-                        // DynamicDependency is the actual guarantee (keeps the property regardless
-                        // of other reachability); UnconditionalSuppressMessage only silences the
-                        // warning - neither makes the other redundant.
-                        foreach (var destinationType in destinationTypesUsingBind)
-                        {
-                            writer.WriteLine($"[System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties, typeof({destinationType}))]");
-                        }
-
-                        writer.WriteLine("[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2026\", Justification = \"The [DynamicDependency] attributes above already guarantee every destination property Expression.Bind reflects over here is kept.\")]");
+                        EmitMapping(writer, mapping, capabilities, report);
                     }
 
-                    using (writer.Block("static GeneratedMappings()"))
+                    // Projection fields have no initializer (see MappingEmitter.Projection.cs) and are
+                    // assigned below in one explicit static constructor instead, since an implicit one
+                    // can't carry an attribute - needed for the
+                    // [DynamicDependency]/[UnconditionalSuppressMessage] pair further down.
+                    var projectionFieldInitializers = new List<string>();
+
+                    // Destinations whose projection actually emits a trailing `{ Prop = value }` block
+                    // (not a pure Expression.New(ctor, args), e.g. a fully constructor-covered record)
+                    // - only those need Expression.Bind trim protection.
+                    var destinationTypesUsingBind = new HashSet<string>();
+
+                    foreach (var mapping in validMappings)
                     {
-                        foreach (var initializer in projectionFieldInitializers)
-                        {
-                            writer.WriteLine(initializer);
-                        }
+                        EmitProjection(writer, mapping, byPair, mappingsWithOrphanedNestedReference, projectionFieldInitializers, projectionFields, destinationTypesUsingBind, capabilities.UseNullableReferenceTypes, report);
                     }
 
-                    writer.WriteLine();
+                    if (projectionFieldInitializers.Count > 0)
+                    {
+                        // The C# compiler compiles a `new Dest { Prop = value }` object-initializer
+                        // inside an Expression<Func<...>> via Expression.Bind(MethodInfo, Expression),
+                        // which is [RequiresUnreferencedCode] and triggers IL2026 under trimming/AOT -
+                        // not something particular to this generator. Only attempted when the
+                        // consumer's compilation has these types (net6+, see
+                        // ConsumerCapabilities.CanSuppressTrimWarnings); older consumers can't run the
+                        // trim/AOT analyzer anyway, so there's nothing to suppress.
+                        if (capabilities.CanSuppressTrimWarnings && destinationTypesUsingBind.Count > 0)
+                        {
+                            // DynamicDependency is the actual guarantee (keeps the property regardless
+                            // of other reachability); UnconditionalSuppressMessage only silences the
+                            // warning - neither makes the other redundant.
+                            foreach (var destinationType in destinationTypesUsingBind)
+                            {
+                                writer.WriteLine($"[System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties, typeof({destinationType}))]");
+                            }
+
+                            writer.WriteLine("[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2026\", Justification = \"The [DynamicDependency] attributes above already guarantee every destination property Expression.Bind reflects over here is kept.\")]");
+                        }
+
+                        using (writer.Block($"static {typeNames.MappingsClass}()"))
+                        {
+                            foreach (var initializer in projectionFieldInitializers)
+                            {
+                                writer.WriteLine(initializer);
+                            }
+                        }
+
+                        writer.WriteLine();
+                    }
+
+                    EmitDispatchTables(writer, dispatchableMappings, capabilities);
                 }
 
-                EmitGenericDispatcher(writer, validMappings, capabilities);
+                writer.WriteLine();
             }
 
+            EmitGenericDispatcher(writer, validMappings.Count > 0 ? typeNames.MappingsClass : null, typeNames.ReferencedClasses, projectionFields, capabilities);
             writer.WriteLine();
-
-            EmitMapperService(writer, validMappings);
+            EmitMapperService(writer);
 
             // Still inside `namespace AnvilMap` - the interceptor class lives alongside
-            // GeneratedMappings/AnvilMapService so InterceptorsNamespaces only ever needs to
+            // the generated classes so InterceptorsNamespaces only ever needs to
             // list this one namespace, not a second one.
-            emittedInterceptors = EmitInterceptors(writer, interceptedCalls, capabilities, byPair);
+            emittedInterceptors = EmitInterceptors(writer, interceptedCalls, capabilities, dispatchableByPair);
+        }
+
+        if (capabilities.CanEmitServiceCollectionExtension)
+        {
+            EmitServiceCollectionExtension(writer);
         }
 
         // The InterceptsLocation polyfill must be a top-level type in exactly
@@ -172,12 +195,6 @@ internal static partial class MappingEmitter
 
         return writer.Build();
     }
-
-    private static bool HasInitOnlyProperty(MappingModel mapping)
-        => mapping.Properties.Any(p => p.DestinationIsInitOnly);
-
-    private static bool HasNoTwoArgOverload(MappingModel mapping)
-        => HasInitOnlyProperty(mapping) || mapping.Includes is { Count: > 0 };
 
     // Returns the (source, destination) key of every validMappings entry that has at least one
     // Nested/Enumerable property whose own referenced mapping isn't in byPair - used by
@@ -195,6 +212,11 @@ internal static partial class MappingEmitter
         {
             foreach (var property in mapping.Properties)
             {
+                if (property.ReferencedMapping is not null)
+                {
+                    continue;
+                }
+
                 var (nestedSource, nestedDestination) = property.Kind switch
                 {
                     PropertyMappingKind.Nested => (property.SourceType, property.DestinationType),
@@ -242,11 +264,7 @@ internal static partial class MappingEmitter
                 continue;
             }
 
-            var supportsGuard = mapping.ConstructorParameterProperties is null &&
-                !mapping.Properties.Any(p => p.DestinationIsInitOnly) &&
-                mapping.Includes is not { Count: > 0 };
-
-            string? reason = !supportsGuard
+            string? reason = !mapping.SupportsUpdateInPlace
                 ? "the destination isn't built via plain mutable-property assignment (it has init-only properties, is constructed through a matched constructor, or is a polymorphic [MapInclude] mapping), which the depth-guard mechanism doesn't support"
                 : !mapping.Properties.Any(p => IsSelfRecursive(p, mapping))
                     ? "no property on this mapping is actually self-recursive (maps back to this same source/destination pair), so there's nothing to guard against"

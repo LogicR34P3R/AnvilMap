@@ -8,7 +8,7 @@ namespace AnvilMap;
 /// <see cref="MapFromAttribute"/>) - one <see cref="MapIncludeAttribute"/> per derived pair. Both
 /// the derived source and derived destination type must independently carry their own
 /// <see cref="MapToAttribute"/>/<see cref="MapFromAttribute"/> mapping, and each must derive
-/// directly (single level only) from the decorated type's own source/destination respectively.
+/// (directly or through intermediate types) from the decorated type's own source/destination respectively.
 /// </summary>
 /// <remarks>
 /// Can also be placed on a destination type decorated with <see cref="MapFromAttribute"/>
@@ -19,11 +19,10 @@ namespace AnvilMap;
 ///
 /// A mapping carrying at least one <see cref="MapIncludeAttribute"/> does not generate a
 /// two-argument <c>To{Dest}(source, destination)</c> overload - there's no way to populate a
-/// caller-supplied base-typed instance as if it were a derived-typed instance instead. It also
-/// does not generate a <c>ProjectTo{Dest}()</c> SQL projection - a runtime type-switch can't be
-/// expressed as a query-provider-translatable expression tree. Combining
-/// <see cref="MapToAttribute.GenerateReverse"/> with <see cref="MapIncludeAttribute"/> is not
-/// supported either, since reversing a type-switch has no runtime-type signal to switch back on
+/// caller-supplied base-typed instance as if it were a derived-typed instance instead. Its
+/// <c>ProjectTo{Dest}()</c> projection is a chain of type tests, one per derived pair. Combining
+/// <see cref="MapToAttribute.GenerateReverse"/> with <see cref="MapIncludeAttribute"/> isn't
+/// supported, since reversing a type-switch has no runtime-type signal to switch back on
 /// without a discriminator property.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true, Inherited = false)]
@@ -50,4 +49,13 @@ public sealed class MapIncludeAttribute : Attribute
 
     /// <summary>The derived destination type <see cref="DerivedSourceType"/> maps to.</summary>
     public Type DerivedDestinationType { get; }
+
+    /// <summary>
+    /// When <see langword="true"/>, the derived mapping also uses this mapping's per-property
+    /// configuration ([MapProperty], [MapUsing], [MapCondition], [MapDefault], [MapCollectionKey]
+    /// and a [MapIgnore] scoped to this mapping's source type), so it doesn't have to be repeated on
+    /// every derived type. Configuration the derived mapping declares for a property replaces all of
+    /// this mapping's configuration for that property.
+    /// </summary>
+    public bool InheritConfiguration { get; set; }
 }

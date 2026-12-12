@@ -10,7 +10,8 @@ internal static partial class MappingResolver
     // Checked in order: identical type -> direct; enumerable with matching/mapped element
     // types -> Enumerable; same named type with a declared mapping -> Nested; otherwise an
     // implicit conversion -> direct. Enumerable/Nested need `graph`, not just `declaration`,
-    // since the element/property type may have its own [MapTo] declared elsewhere.
+    // since the element/property type may have its own [MapTo] declared elsewhere, or be mapped
+    // by a referenced project.
     private static KindResolution ResolveKind(
         Compilation compilation,
         MappingGraph graph,
@@ -35,10 +36,9 @@ internal static partial class MappingResolver
 
             if (TryGetNamedType(sourceElement, out var sourceElementNamed) &&
                 TryGetNamedType(destinationElement, out var destinationElementNamed) &&
-                graph.TryGetMapping(
+                graph.HasMapping(
                     sourceElementNamed.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    destinationElementNamed.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    out _))
+                    destinationElementNamed.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))
             {
                 return new KindResolution(PropertyMappingKind.Enumerable, sourceElement, destinationElement, destinationShape, SourceCountAccessor: sourceCountAccessor);
             }
@@ -46,10 +46,9 @@ internal static partial class MappingResolver
 
         if (TryGetNamedType(source, out var sourceNamedType) &&
             TryGetNamedType(destination, out var destinationNamedType) &&
-            graph.TryGetMapping(
+            graph.HasMapping(
                 sourceNamedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                destinationNamedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                out _))
+                destinationNamedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))
         {
             return new KindResolution(PropertyMappingKind.Nested, null, null);
         }

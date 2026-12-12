@@ -44,7 +44,7 @@ internal static partial class MappingEmitter
                 continue; // No resolved mapping for this pair - leave it to the dictionary dispatcher.
             }
 
-            if (call.IsTwoArgOverload && HasNoTwoArgOverload(mapping))
+            if (call.IsTwoArgOverload && !mapping.SupportsUpdateInPlace)
             {
                 continue; // Mirrors _mapInto's own skip in MappingEmitter.Dispatcher.cs - no two-arg To{Dest}() exists to redirect to.
             }

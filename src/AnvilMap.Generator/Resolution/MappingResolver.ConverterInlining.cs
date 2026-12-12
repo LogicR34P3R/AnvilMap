@@ -6,9 +6,10 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace AnvilMap.Generator;
 
-// [MapUsing] InlineInProjection: splices an eligible converter's body into a projection
-// expression instead of calling it. Only a single-expression body qualifies; everything else
-// (or anything this rewriter can't safely qualify/substitute) falls back to a plain call.
+// [MapUsing] InlineInProjection and [MapCondition] IncludeInProjection: splice an eligible
+// method's body into a projection expression instead of calling it. Only a single-expression
+// body qualifies; anything else (or anything this rewriter can't safely qualify/substitute) is
+// reported, and the caller falls back to a call (converter) or leaves the property out (condition).
 internal static partial class MappingResolver
 {
     // Replaced with the real call-site expression once known, in MappingEmitter.Projection.cs.
@@ -22,16 +23,73 @@ internal static partial class MappingResolver
         INamedTypeSymbol destination,
         Action<Diagnostic>? report)
     {
-        var methodSyntax = converterMethod.DeclaringSyntaxReferences
+        var template = TryInlineForProjection(compilation, converterMethod, out var failureReason);
+
+        if (template is null)
+        {
+            report?.Invoke(Diagnostic.Create(
+                Diagnostics.MapUsingInlineNotEligible,
+                destinationProperty.Locations.FirstOrDefault() ?? Location.None,
+                destinationProperty.Name,
+                $"{source.ToDisplayString()}.{converterMethod.Name}",
+                failureReason));
+        }
+
+        return template;
+    }
+
+    // Null when the condition isn't opted into projections or can't be inlined (AM037).
+    private static string? TryInlineConditionForProjection(
+        Compilation compilation,
+        ConditionResolution condition,
+        IPropertySymbol destinationProperty,
+        INamedTypeSymbol source,
+        INamedTypeSymbol destination,
+        Action<Diagnostic>? report)
+    {
+        if (!condition.IncludeInProjection || condition.Method is not { } method)
+        {
+            return null;
+        }
+
+        string failureReason;
+
+        if (condition.AcceptsDestination)
+        {
+            failureReason = "it takes the destination, which a projection doesn't have - only the bool Method(TSource) form can be projected";
+        }
+        else if (condition.AcceptsContext)
+        {
+            failureReason = "it takes the mapping context, which a projection doesn't have - only the bool Method(TSource) form can be projected";
+        }
+        else if (TryInlineForProjection(compilation, method, out failureReason) is { } template)
+        {
+            return template;
+        }
+
+        report?.Invoke(Diagnostic.Create(
+            Diagnostics.MapConditionProjectionNotEligible,
+            destinationProperty.Locations.FirstOrDefault() ?? Location.None,
+            destinationProperty.Name,
+            $"{source.ToDisplayString()} -> {destination.ToDisplayString()}",
+            method.Name,
+            failureReason));
+
+        return null;
+    }
+
+    // Splices a static single-parameter method's single-expression body, with the parameter
+    // replaced by InlineConverterSourcePlaceholder.
+    private static string? TryInlineForProjection(Compilation compilation, IMethodSymbol method, out string failureReason)
+    {
+        var methodSyntax = method.DeclaringSyntaxReferences
             .Select(r => r.GetSyntax())
             .OfType<MethodDeclarationSyntax>()
             .FirstOrDefault(m => m.ExpressionBody is not null || m.Body is not null);
 
         if (methodSyntax is null)
         {
-            ReportIneligible(destinationProperty, converterMethod, source, destination,
-                "its declaration has no available source to inline (e.g. it's declared in a referenced assembly, or is a partial method with no implementing body)",
-                report);
+            failureReason = "its declaration has no available source to inline (e.g. it's declared in a referenced assembly, or is a partial method with no implementing body)";
             return null;
         }
 
@@ -45,39 +103,22 @@ internal static partial class MappingResolver
 
         if (bodyExpression is null)
         {
-            ReportIneligible(destinationProperty, converterMethod, source, destination,
-                "its body isn't a single expression (an expression-bodied member, or a block with exactly one return statement is required)",
-                report);
+            failureReason = "its body isn't a single expression (an expression-bodied member, or a block with exactly one return statement is required)";
             return null;
         }
 
         var semanticModel = compilation.GetSemanticModel(methodSyntax.SyntaxTree);
-        var rewriter = new ParameterInliningRewriter(semanticModel, converterMethod.Parameters[0]);
+        var rewriter = new ParameterInliningRewriter(semanticModel, method.Parameters[0]);
         var rewritten = rewriter.Visit(bodyExpression) ?? bodyExpression;
 
         if (rewriter.FailureReason is { } reason)
         {
-            ReportIneligible(destinationProperty, converterMethod, source, destination, reason, report);
+            failureReason = reason;
             return null;
         }
 
+        failureReason = "";
         return rewritten.ToString();
-    }
-
-    private static void ReportIneligible(
-        IPropertySymbol destinationProperty,
-        IMethodSymbol converterMethod,
-        INamedTypeSymbol source,
-        INamedTypeSymbol destination,
-        string reason,
-        Action<Diagnostic>? report)
-    {
-        report?.Invoke(Diagnostic.Create(
-            Diagnostics.MapUsingInlineNotEligible,
-            destinationProperty.Locations.FirstOrDefault() ?? Location.None,
-            destinationProperty.Name,
-            $"{source.ToDisplayString()}.{converterMethod.Name}",
-            reason));
     }
 
     // Converter methods are always static, so there's no implicit `this` receiver to handle.

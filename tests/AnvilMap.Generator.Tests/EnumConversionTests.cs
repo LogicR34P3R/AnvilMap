@@ -83,7 +83,7 @@ public sealed class StatusDto
         entityType.GetProperty("State")!.SetValue(entity, Enum.Parse(statusType, "Active"));
         entityType.GetProperty("Code")!.SetValue(entity, Enum.Parse(statusType, "Inactive"));
 
-        var toDto = result.Assembly!.GetType("AnvilMap.GeneratedMappings")!
+        var toDto = result.Assembly!.GetType(GeneratorTestHelper.MappingsClass)!
             .GetMethod("ToStatusDto", new[] { entityType });
         var dto = toDto!.Invoke(null, new[] { entity });
 

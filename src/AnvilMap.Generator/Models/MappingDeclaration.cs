@@ -26,9 +26,15 @@ internal sealed record MappingDeclaration(
     IReadOnlyList<ExplicitConverterMapping> ExplicitConverters,
     IReadOnlyList<ExplicitDefaultMapping> ExplicitDefaults,
     int MaxDepth = 0,
-    IReadOnlyList<ExplicitIncludeMapping>? ExplicitIncludes = null)
+    IReadOnlyList<ExplicitIncludeMapping>? ExplicitIncludes = null,
+    IReadOnlyList<ExplicitCollectionKeyMapping>? ExplicitCollectionKeys = null,
+    bool UpdateNestedInPlace = false,
+    TypeModel? Context = null,
+    ITypeSymbol? ContextSymbol = null,
+    bool SkipNullSourceValues = false,
+    IReadOnlyList<string>? ExplicitIgnores = null)
 {
-    // Hand-written Equals/GetHashCode, deliberately excluding SourceSymbol/DestinationSymbol/
+    // Hand-written Equals/GetHashCode, deliberately excluding SourceSymbol/DestinationSymbol/ContextSymbol/
     // MethodHostSymbol: Roslyn symbols aren't safely comparable across incremental-generator
     // runs (see TypeModel.cs's own comment - that's exactly why Source/Destination exist as a
     // TypeModel pair alongside the raw symbols here), so leaving them in the synthesized
@@ -43,12 +49,18 @@ internal sealed record MappingDeclaration(
         && Destination == other.Destination
         && GenerateReverse == other.GenerateReverse
         && MaxDepth == other.MaxDepth
+        && UpdateNestedInPlace == other.UpdateNestedInPlace
+        && Context == other.Context
+        && SkipNullSourceValues == other.SkipNullSourceValues
         && ExplicitProperties.SequenceEqual(other.ExplicitProperties)
         && ExplicitConditions.SequenceEqual(other.ExplicitConditions)
         && ExplicitConverters.SequenceEqual(other.ExplicitConverters)
         && ExplicitDefaults.SequenceEqual(other.ExplicitDefaults)
         && (ExplicitIncludes ?? Array.Empty<ExplicitIncludeMapping>())
-            .SequenceEqual(other.ExplicitIncludes ?? Array.Empty<ExplicitIncludeMapping>());
+            .SequenceEqual(other.ExplicitIncludes ?? Array.Empty<ExplicitIncludeMapping>())
+        && (ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>())
+            .SequenceEqual(other.ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>())
+        && (ExplicitIgnores ?? Array.Empty<string>()).SequenceEqual(other.ExplicitIgnores ?? Array.Empty<string>());
 
     public override int GetHashCode() =>
         HashCombine.Combine(
@@ -56,17 +68,26 @@ internal sealed record MappingDeclaration(
             Destination,
             GenerateReverse,
             MaxDepth,
+            UpdateNestedInPlace,
+            Context,
+            SkipNullSourceValues,
             HashCombine.CombineSequence(ExplicitProperties),
             HashCombine.CombineSequence(ExplicitConditions),
             HashCombine.CombineSequence(ExplicitConverters),
             HashCombine.CombineSequence(ExplicitDefaults),
-            HashCombine.CombineSequence(ExplicitIncludes));
+            HashCombine.CombineSequence(ExplicitIncludes),
+            HashCombine.CombineSequence(ExplicitCollectionKeys),
+            HashCombine.CombineSequence(ExplicitIgnores));
 
     // Declares each field's reversal behavior next to the record itself, so a future field
     // addition has to be a visible, greppable decision here rather than a silent gap in
     // MappingGraph's reverse-construction call site. Conditions/converters/defaults/includes
     // reset to empty - all are tied to the original source type, so a reverse mapping needs its
-    // own [MapCondition]/[MapUsing]/[MapDefault]/[MapInclude]. MaxDepth carries over unchanged.
+    // own [MapCondition]/[MapUsing]/[MapDefault]/[MapInclude]. Collection keys reset too: the
+    // reverse destination property is whatever the original source collection matched by name
+    // or [MapProperty], which isn't known until resolution. [MapIgnoreProperty] names reset too: they
+    // name the original destination's properties. MaxDepth, UpdateNestedInPlace, Context and
+    // SkipNullSourceValues carry over unchanged.
     // MethodHostSymbol is left unchanged (still the original declaring type) - inert either
     // way since the explicit collections below are wiped, but it's the closest thing to "where
     // a reverse-direction attribute would be declared" if one existed.
@@ -84,5 +105,7 @@ internal sealed record MappingDeclaration(
         ExplicitConverters = Array.Empty<ExplicitConverterMapping>(),
         ExplicitDefaults = Array.Empty<ExplicitDefaultMapping>(),
         ExplicitIncludes = Array.Empty<ExplicitIncludeMapping>(),
+        ExplicitCollectionKeys = Array.Empty<ExplicitCollectionKeyMapping>(),
+        ExplicitIgnores = Array.Empty<string>(),
     };
 }

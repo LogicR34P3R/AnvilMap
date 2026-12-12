@@ -6,13 +6,19 @@ namespace AnvilMap.Generator.Tests;
 
 internal static class GeneratorTestHelper
 {
+    // The per-assembly class holding the To{Dest}() methods for the test compilation's assembly name.
+    public const string MappingsClass = "AnvilMap.GeneratedMappings_AnvilMap_Generator_Tests_Target";
+
     // Exposed (not private) so tests that need to simulate a consumer compilation missing a
     // given BCL type - e.g. FrozenDictionaryFallbackTests, which removes whichever assembly
     // defines System.Collections.Frozen.FrozenDictionary to simulate a pre-.NET 8 consumer -
     // can start from the same base reference set instead of duplicating this logic.
+    // Microsoft.Extensions.* (DependencyInjection, used by MultiAssemblyTests) is left out so the
+    // default consumer has no DI and gets no AddAnvilMap(); tests that want it add it explicitly.
     public static readonly MetadataReference[] PlatformReferences =
         ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator)
+            .Where(path => !Path.GetFileName(path).StartsWith("Microsoft.Extensions.", StringComparison.Ordinal))
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
             .ToArray();
 
