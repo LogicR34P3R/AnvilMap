@@ -48,4 +48,6 @@ internal sealed record PropertyMappingModel(
     // Source paths (the property itself, or each nullable segment of a flattened path) that are
     // null-checked before assigning, so a null leaves the destination unchanged.
     IReadOnlyList<string>? SkipNullSourcePaths = null,
-    bool SkipNullConvertedValue = false);
+    bool SkipNullConvertedValue = false,
+    // Set only for Kind == Converted with [MapUsing(ProjectUsing = ...)] - called by the projection instead.
+    string? ProjectionConverterMethodName = null);

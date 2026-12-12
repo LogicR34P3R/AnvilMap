@@ -38,6 +38,10 @@ All notable changes to this project are documented here. Format based on
   intermediate types (`Puppy : Dog : Animal`) directly; switch arms are ordered most-derived first.
   The generic dispatcher and `IMapper` now also dispatch types reached through chained includes
   (`Animal` includes `Dog`, `Dog` includes `Puppy`), which previously threw.
+- **Projection-only converters with `[MapUsing(..., ProjectUsing = nameof(M))]`.** `ProjectTo{Dest}`
+  calls (or, with `InlineInProjection`, inlines) `M` instead of the converter, so untranslatable
+  in-memory logic can have a SQL-friendly twin. A context-taking converter with one stays in the
+  projection.
 
 ### Fixed
 

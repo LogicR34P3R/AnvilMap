@@ -163,8 +163,22 @@ internal static partial class MappingResolver
 
                 var converterAcceptsContext = converter.Parameters.Length == 2;
 
-                var inlinedProjectionTemplate = explicitConverter.InlineInProjection && !converterAcceptsContext
-                    ? TryInlineConverterForProjection(compilation, converter, destinationProperty, source, destination, report)
+                IMethodSymbol? projectionConverter = null;
+
+                if (explicitConverter.ProjectionMethodName is { } projectionMethodName)
+                {
+                    // No context: a projection has none to pass.
+                    projectionConverter = ResolveConverter(compilation, owner.MethodHostSymbol, owner.SourceSymbol, destinationProperty, projectionMethodName, null, report);
+
+                    if (projectionConverter is null)
+                    {
+                        continue;
+                    }
+                }
+
+                var projectedConverter = projectionConverter ?? converter;
+                var inlinedProjectionTemplate = explicitConverter.InlineInProjection && projectedConverter.Parameters.Length == 1
+                    ? TryInlineConverterForProjection(compilation, projectedConverter, destinationProperty, source, destination, report)
                     : null;
 
                 properties.Add(new PropertyMappingModel(
@@ -183,7 +197,8 @@ internal static partial class MappingResolver
                     InlinedConverterProjectionTemplate: inlinedProjectionTemplate,
                     ConverterAcceptsContext: converterAcceptsContext,
                     ConditionAcceptsContext: converterCondition.AcceptsContext,
-                    SkipNullConvertedValue: ResolveSkipNullConvertedValue(declaration, destinationProperty, converter, converterDefault, report)));
+                    SkipNullConvertedValue: ResolveSkipNullConvertedValue(declaration, destinationProperty, converter, converterDefault, report),
+                    ProjectionConverterMethodName: projectionConverter?.Name));
 
                 continue;
             }

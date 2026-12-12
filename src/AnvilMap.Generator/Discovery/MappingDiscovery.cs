@@ -186,7 +186,11 @@ internal static class MappingDiscovery
             .Value.Value as bool? ?? false;
 
         return !string.IsNullOrWhiteSpace(destinationProperty) && !string.IsNullOrWhiteSpace(converterMethod)
-            ? new ExplicitConverterMapping(destinationProperty!, converterMethod!, inlineInProjection)
+            ? new ExplicitConverterMapping(
+                destinationProperty!,
+                converterMethod!,
+                inlineInProjection,
+                attribute.NamedArguments.FirstOrDefault(x => x.Key == "ProjectUsing").Value.Value as string)
             : null;
     }
 

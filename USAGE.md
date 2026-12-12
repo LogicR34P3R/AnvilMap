@@ -302,6 +302,29 @@ expression that itself needs `.ToImmutableArray()`/`new ObservableCollection<T>(
 is no more translatable inlined than it was as a call, so this doesn't rescue `AM022`/`AM023`'s
 own excluded cases.
 
+**`ProjectUsing` gives the projection its own method** when the converter's logic can't be
+translated by the query provider (a dictionary lookup, a regex, a converter taking the mapping
+context):
+
+```csharp
+[MapTo(typeof(OrderDto))]
+[MapUsing(typeof(OrderDto), nameof(OrderDto.Label), nameof(ToLabel), ProjectUsing = nameof(ToLabelSql))]
+public sealed class Order
+{
+    public Status Status { get; set; }
+
+    public static string ToLabel(Order source) => Labels[source.Status];
+    public static string ToLabelSql(Order source)
+        => source.Status == Status.Active ? "On" : source.Status == Status.Closed ? "Off" : "?";
+}
+```
+
+`ToOrderDto()` calls `ToLabel`; `ProjectToOrderDto()` calls `ToLabelSql`, which translates to a
+SQL `CASE`. The projection method takes `(TSource)` only, never the context, and is looked up like
+the converter (a wrong signature is `AM009`). With `InlineInProjection = true`, it's the projection
+method that's inlined. A context-taking converter with a `ProjectUsing` stays in the projection
+instead of being left out (`AM034`). Keeping the two methods consistent is up to you.
+
 **Substitute a default when the value would be null** (`[MapDefault]`):
 
 ```csharp
@@ -522,7 +545,8 @@ Context mappings are left out of a few places that have no context to give:
 - The generic `GeneratedMappings.Map`, `IMapper` and interceptors don't cover them (`AM035`);
   call `To{Dest}(source, context)` directly.
 - `ProjectTo{Dest}` leaves out a property whose converter takes the context (`AM034`); a
-  constructor argument gets its type's default instead. Other properties project as usual.
+  constructor argument gets its type's default instead. Give the converter a context-free
+  `ProjectUsing` method to keep the property in the projection. Other properties project as usual.
 
 `Context` carries over to a `GenerateReverse` mapping.
 
@@ -918,7 +942,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM031 | Error | A `[MapCollectionKey]` can't be applied — the property isn't a mapped element collection, its type doesn't support `Add`/`Remove`, a key property is missing or its types don't convert, or the element (or owning) mapping has no two-argument overload to update existing items with. The message gives the specific reason. |
 | AM032 | Info | A mapping sets `UpdateNestedInPlace`, but a nested property is still replaced, because its destination is a value type or the nested mapping has no two-argument overload. |
 | AM033 | Error | A nested, collection-element or `[MapInclude]` mapping declares a `Context` that the calling mapping can't pass on: it has no `Context`, or one that isn't implicitly convertible. |
-| AM034 | Info | A property is left out of the `ProjectTo{Dest}` projection because its `[MapUsing]` converter takes the mapping context. |
+| AM034 | Info | A property is left out of the `ProjectTo{Dest}` projection because its `[MapUsing]` converter takes the mapping context and has no `ProjectUsing` method. |
 | AM035 | Info | A mapping with a `Context` isn't reachable through `GeneratedMappings.Map`, `IMapper` or interceptors; call `To{Dest}(source, context)` directly. |
 | AM036 | Info | A property on a `SkipNullSourceValues` mapping has a `[MapDefault]`, so a null source value is replaced by the default instead of being skipped. |
 

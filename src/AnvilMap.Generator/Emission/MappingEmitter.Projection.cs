@@ -143,7 +143,7 @@ internal static partial class MappingEmitter
                 continue;
             }
 
-            if (property is { Kind: PropertyMappingKind.Converted, ConverterAcceptsContext: true })
+            if (property is { Kind: PropertyMappingKind.Converted, ConverterAcceptsContext: true, ProjectionConverterMethodName: null })
             {
                 report?.Invoke(Diagnostic.Create(
                     Diagnostics.ContextConverterExcludedFromProjection,
@@ -183,7 +183,7 @@ internal static partial class MappingEmitter
                 PropertyMappingKind.Converted =>
                     property.InlinedConverterProjectionTemplate is { } template
                         ? template.Replace(MappingResolver.InlineConverterSourcePlaceholder, $"({sourceExpr})")
-                        : $"{property.MethodHostType!.FullyQualifiedName}.{property.ConverterMethodName}({sourceExpr})",
+                        : $"{property.MethodHostType!.FullyQualifiedName}.{property.ProjectionConverterMethodName ?? property.ConverterMethodName}({sourceExpr})",
 
                 PropertyMappingKind.EnumConversion =>
                     $"({property.DestinationType.FullyQualifiedName}){sourceExpr}.{property.SourcePropertyName}",
