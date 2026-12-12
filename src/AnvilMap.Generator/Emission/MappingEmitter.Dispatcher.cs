@@ -65,10 +65,10 @@ internal static partial class MappingEmitter
             {
                 foreach (var mapping in mappings)
                 {
-                    // Mirrors the imperative emitter: no two-arg overload for init-only
-                    // destinations (AM008) or a polymorphic [MapInclude] mapping (AM027), so
+                    // Mirrors the imperative emitter: no two-arg overload for init-only or
+                    // constructor-built destinations (AM008) or a polymorphic [MapInclude] mapping (AM027), so
                     // there's nothing for this table to dispatch to.
-                    if (HasNoTwoArgOverload(mapping))
+                    if (!mapping.SupportsUpdateInPlace)
                     {
                         continue;
                     }

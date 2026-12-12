@@ -28,7 +28,7 @@ public interface IMapper
     /// <summary>
     /// Maps <paramref name="source"/> into the already-constructed <paramref name="destination"/>
     /// instance, overwriting its mapped properties in place. Not generated for destination
-    /// types with <c>init</c>-only properties, since those can't be assigned after
+    /// types with <c>init</c>-only properties or built through a constructor, since those can't be populated after
     /// construction (see diagnostic AM008) - calling this overload for such a
     /// <typeparamref name="TDestination"/> throws <see cref="InvalidOperationException"/>.
     /// </summary>

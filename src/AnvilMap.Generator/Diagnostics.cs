@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor NoParameterlessConstructor = new(
         id: "AM006",
         title: "Destination has no accessible parameterless constructor",
-        messageFormat: "Mapping from '{0}' to '{1}' was skipped entirely because the destination has an init-only property, no accessible parameterless constructor, and no constructor whose parameters could all be matched to already-mapped, unconditioned properties by name and type (for example, a positional record with a required parameter that has no matching source property, or one gated by [MapCondition]). Add a parameterless constructor, restructure the destination, or make every constructor parameter resolvable.",
+        messageFormat: "Mapping from '{0}' to '{1}' was skipped entirely because the destination has no accessible parameterless constructor and no constructor whose parameters could all be matched to already-mapped, unconditioned properties by name and type (for example, a positional record with a required parameter that has no matching source property, or one gated by [MapCondition]). Add a parameterless constructor, restructure the destination, or make every constructor parameter resolvable.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
@@ -81,8 +81,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor TwoArgMapperOmittedInitOnly = new(
         id: "AM008",
-        title: "Two-argument mapper omitted for init-only destination",
-        messageFormat: "The two-argument '{2}(source, destination)' overload (and the IMapper .Map(source, destination) overload) were omitted for '{0}' -> '{1}' because the destination has init-only properties, which can't be assigned after construction. Use '{2}(source)' or Map<TDestination>(source) instead.",
+        title: "Two-argument mapper omitted for a destination that can't be populated after construction",
+        messageFormat: "The two-argument '{2}(source, destination)' overload (and the IMapper .Map(source, destination) overload) were omitted for '{0}' -> '{1}' because the destination has init-only properties or is built through a constructor, so its mapped values can't be assigned into an existing instance. Use '{2}(source)' or Map<TDestination>(source) instead.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);

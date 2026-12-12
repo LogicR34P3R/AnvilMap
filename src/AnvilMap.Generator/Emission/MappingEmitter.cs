@@ -9,9 +9,8 @@ namespace AnvilMap.Generator;
 //   - MappingEmitter.Imperative.cs  - the To{Dest}() extension methods.
 //   - MappingEmitter.Projection.cs  - the ProjectTo{Dest}() IQueryable extension methods.
 //   - MappingEmitter.Dispatcher.cs  - the runtime dispatcher and IMapper service.
-// AM006 (below) is the one whole-mapping rejection, checked here since it needs three fields
-// together (DestinationIsInitOnly, DestinationHasParameterlessConstructor,
-// ConstructorParameterProperties).
+// AM006 (below) is the one whole-mapping rejection, checked here since it needs two fields
+// together (DestinationHasParameterlessConstructor, ConstructorParameterProperties).
 internal static partial class MappingEmitter
 {
     public static string Emit(
@@ -24,11 +23,10 @@ internal static partial class MappingEmitter
 
         foreach (var mapping in mappings)
         {
-            // Init-only property + no parameterless constructor + no matched constructor
-            // (see MappingResolver.TryMatchConstructor) can't be built at all - skipped rather
-            // than emitting code that won't compile.
-            if (HasInitOnlyProperty(mapping) &&
-                !mapping.DestinationHasParameterlessConstructor &&
+            // No parameterless constructor + no matched constructor (see
+            // MappingResolver.TryMatchConstructor) can't be built at all - skipped rather than
+            // emitting code that won't compile.
+            if (!mapping.DestinationHasParameterlessConstructor &&
                 mapping.ConstructorParameterProperties is null)
             {
                 report?.Invoke(Diagnostic.Create(
@@ -173,12 +171,6 @@ internal static partial class MappingEmitter
         return writer.Build();
     }
 
-    private static bool HasInitOnlyProperty(MappingModel mapping)
-        => mapping.Properties.Any(p => p.DestinationIsInitOnly);
-
-    private static bool HasNoTwoArgOverload(MappingModel mapping)
-        => HasInitOnlyProperty(mapping) || mapping.Includes is { Count: > 0 };
-
     // Returns the (source, destination) key of every validMappings entry that has at least one
     // Nested/Enumerable property whose own referenced mapping isn't in byPair - used by
     // EmitProjection to tell that case apart from an actual cycle. A self-recursive property
@@ -242,11 +234,7 @@ internal static partial class MappingEmitter
                 continue;
             }
 
-            var supportsGuard = mapping.ConstructorParameterProperties is null &&
-                !mapping.Properties.Any(p => p.DestinationIsInitOnly) &&
-                mapping.Includes is not { Count: > 0 };
-
-            string? reason = !supportsGuard
+            string? reason = !mapping.SupportsUpdateInPlace
                 ? "the destination isn't built via plain mutable-property assignment (it has init-only properties, is constructed through a matched constructor, or is a polymorphic [MapInclude] mapping), which the depth-guard mechanism doesn't support"
                 : !mapping.Properties.Any(p => IsSelfRecursive(p, mapping))
                     ? "no property on this mapping is actually self-recursive (maps back to this same source/destination pair), so there's nothing to guard against"

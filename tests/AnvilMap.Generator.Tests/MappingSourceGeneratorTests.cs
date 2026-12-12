@@ -702,6 +702,61 @@ public sealed record UserDto(int Id, string Name);
     }
 
     [Fact]
+    public void MutableDestination_WithNoUsableConstructor_ReportsAM006AndSkipsMapping()
+    {
+        var result = GeneratorTestHelper.Run(@"
+using AnvilMap;
+
+namespace Sample;
+
+[MapTo(typeof(UserDto))]
+public sealed class User
+{
+    public int Id { get; set; }
+}
+
+public sealed class UserDto
+{
+    public UserDto(int identifier) { Id = identifier; }
+    public int Id { get; set; }
+}
+");
+
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM006");
+        Assert.DoesNotContain("ToUserDto", result.GeneratedSource ?? "");
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+    }
+
+    [Fact]
+    public void MutableDestination_BuiltThroughConstructor_OmitsTwoArgOverloadEverywhere()
+    {
+        var result = GeneratorTestHelper.Run(@"
+using AnvilMap;
+
+namespace Sample;
+
+[MapTo(typeof(UserDto))]
+public sealed class User
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = """";
+}
+
+public sealed class UserDto
+{
+    public UserDto(int Id) { this.Id = Id; }
+    public int Id { get; set; }
+    public string Name { get; set; } = """";
+}
+");
+
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM008");
+        Assert.Contains("new global::Sample.UserDto(source.Id)", result.GeneratedSource);
+        Assert.DoesNotContain("ToUserDto((global::Sample.UserDto)d)", result.GeneratedSource);
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+    }
+
+    [Fact]
     public void PositionalRecordDestination_WithUnmappableConstructorParameter_StillReportsAM006AndSkipsMapping()
     {
         var result = GeneratorTestHelper.Run(@"
