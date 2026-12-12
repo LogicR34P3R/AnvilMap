@@ -21,13 +21,27 @@ reference; each section below links straight to its part of it.
 - **Two-way mapping** — `GenerateReverse = true` for the quick path, or independent `[MapTo]` +
   `[MapFrom]` when each direction needs its own condition/converter/default.
 - **Polymorphic mapping** (`[MapInclude]`) — a base mapping dispatches on the source's runtime
-  type, so a `Dog` produces a `DogDto`, not a base `AnimalDto` missing its `Breed`.
+  type, so a `Dog` produces a `DogDto`, not a base `AnimalDto` missing its `Breed`. Works in SQL
+  projections too (TPH and TPT), across multi-level hierarchies, and can inherit the base
+  mapping's configuration (`InheritConfiguration`).
 - **Custom converters** (`[MapUsing]`), optionally spliced directly into the SQL projection
-  (`InlineInProjection`) instead of staying an opaque call.
+  (`InlineInProjection`) instead of staying an opaque call, or paired with a SQL-friendly twin
+  (`ProjectUsing`).
 - **Conditional mapping, default values, naming-convention flattening** — `[MapCondition]`,
   `[MapDefault]`, and automatic dotted-path matching (`HomeAddressCity` → `source.HomeAddress.City`).
+  A condition can also be kept in the SQL projection as a `CASE` (`IncludeInProjection`).
+- **Updating existing objects** — map onto an EF Core entity you already loaded: collections
+  matched by key (`[MapCollectionKey]`), nested objects updated in place (`UpdateNestedInPlace`),
+  and partial updates that skip `null` source values (`SkipNullSourceValues`).
+- **Typed mapping context** (`Context = typeof(T)`) — pass runtime state or services into
+  converters and conditions, without static state.
 - **Automatic enum conversions** and broad collection-shape support (`List<T>`, arrays,
   `HashSet<T>`, `ImmutableArray<T>`, `ObservableCollection<T>`) with no configuration.
+- **Configuration classes** (`[MapBetween]`) — declare a mapping on a separate class when neither
+  type should carry attributes.
+- **Multi-project solutions** — each project declares its own mappings, nested properties can
+  use a referenced project's mapping, and one `services.AddAnvilMap()` in the composition root
+  covers them all.
 - **Native AOT-compatible** and trimming-safe, verified by an app that's actually published with
   `PublishAot=true` and run, not just annotated.
 - **C# 14 interceptor-based dispatch** — a statically-visible generic dispatcher call gets
@@ -42,6 +56,7 @@ reference; each section below links straight to its part of it.
 - [Quick start](#quick-start)
 - [Mapping declaration](#mapping-declaration)
   - [Declaring from the destination side](#declaring-from-the-destination-side)
+  - [Declaring on a configuration class](#declaring-on-a-configuration-class)
   - [Reverse mappings](#reverse-mappings)
   - [Customizing a mapping](#customizing-a-mapping)
   - [Naming-convention flattening](#naming-convention-flattening)
@@ -144,6 +159,13 @@ value via a static method — optionally spliced directly into the SQL projectio
 direct name match can't. Enum-to-string/underlying-type conversions happen automatically, no
 attribute needed. See USAGE.md's **[Customizing a mapping](USAGE.md#customizing-a-mapping)** for
 every attribute's exact signature and diagnostics.
+
+To map onto objects you already have, such as EF Core entities, USAGE.md covers
+**[updating collections by key](USAGE.md#updating-collections-by-key)**,
+**[updating nested objects in place](USAGE.md#updating-nested-objects-in-place)** and
+**[skipping null source values](USAGE.md#skipping-null-source-values-partial-updates)**. To pass
+runtime state or services into converters, see
+**[Passing a mapping context](USAGE.md#passing-a-mapping-context)**.
 
 ### Naming-convention flattening
 
