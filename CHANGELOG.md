@@ -6,6 +6,20 @@ All notable changes to this project are documented here. Format based on
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-13
+
+Maintenance release with no behavior changes to the generated code or the public API.
+
+### Fixed
+
+- Nullable-reference warnings (CS8601, CS8620) in the generator's handling of inherited
+  `[MapDefault]` values.
+
+### Security
+
+- Bumped the benchmark-only AutoMapper dependency from 16.2.0 to 16.3.0 to address
+  GHSA-gpwp-5797-mjff and GHSA-6vhm-j9h7-f9gh. Not part of the shipped packages.
+
 ## [2.0.0] - 2026-12-12
 
 One breaking change: the generated `GeneratedMappings` and `AnvilMapService` types are now
