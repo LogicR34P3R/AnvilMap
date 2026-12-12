@@ -30,6 +30,10 @@ All notable changes to this project are documented here. Format based on
   property whose value is `null` at runtime leaves the destination property unchanged, including
   flattened paths with a null segment, converter results, nested in-place updates and keyed
   collections. New info diagnostic AM036 reports properties whose `[MapDefault]` takes precedence.
+- **Inherit base configuration with `[MapInclude(..., InheritConfiguration = true)]`.** The
+  derived mapping reuses the base mapping's `[MapProperty]`, `[MapUsing]`, `[MapCondition]`,
+  `[MapDefault]`, `[MapCollectionKey]` and source-scoped `[MapIgnore]`. The derived mapping's own
+  attributes replace the base's per property, and inheritance chains through nested includes.
 
 ### Fixed
 

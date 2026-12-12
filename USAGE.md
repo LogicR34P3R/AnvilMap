@@ -793,6 +793,37 @@ ignoring it on a polymorphic mapping with an actually-cyclic runtime graph crash
 uncatchable `StackOverflowException` — the depth guard is silently never applied to the
 base-case fallback, so nothing stops the recursion.
 
+### Sharing the base mapping's configuration
+
+By default each derived mapping is independent, so `[MapProperty]`, `[MapUsing]`,
+`[MapCondition]`, `[MapDefault]` and `[MapCollectionKey]` declared for `Animal → AnimalDto` would
+have to be repeated for `Dog → DogDto` and `Cat → CatDto`. Set `InheritConfiguration` to reuse
+them:
+
+```csharp
+[MapTo(typeof(AnimalDto))]
+[MapInclude(typeof(AnimalDto), typeof(Dog), typeof(DogDto), InheritConfiguration = true)]
+[MapUsing(typeof(AnimalDto), nameof(AnimalDto.Owner), nameof(ResolveOwner))]
+public class Animal
+{
+    public int OwnerId { get; set; }
+    public static string ResolveOwner(Animal source) => /* ... */;
+}
+
+[MapTo(typeof(DogDto))] // also maps Owner through Animal.ResolveOwner
+public class Dog : Animal { }
+```
+
+- The base's methods are called as declared: `ResolveOwner(Animal)` accepts a `Dog`, and a
+  condition taking `(Animal, AnimalDto?)` accepts a `DogDto`.
+- A `[MapIgnore(typeof(Animal))]` on a base destination property applies to the derived mapping
+  too.
+- Configuration is replaced per property: if the derived mapping declares any of these attributes
+  for a property, none of the base's configuration for that property is used.
+- It chains: when `Dog → DogDto` includes `Puppy → PuppyDto` with `InheritConfiguration = true`
+  as well, `Puppy → PuppyDto` gets both `Dog`'s and `Animal`'s configuration, the nearer one
+  winning per property.
+
 ## Init-only and record destinations
 
 A destination with `init`-only properties (including non-positional `record` types) is built via

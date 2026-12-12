@@ -231,7 +231,8 @@ internal static class MappingDiscovery
             TypeModel.From(derivedSource),
             TypeModel.From(derivedDestination),
             derivedSource,
-            derivedDestination);
+            derivedDestination,
+            attribute.NamedArguments.FirstOrDefault(x => x.Key == "InheritConfiguration").Value.Value as bool? ?? false);
     }
 
     // A [MapDefault] constant is limited to what Roslyn allows as an attribute argument:

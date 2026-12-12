@@ -22,36 +22,20 @@ internal static partial class MappingResolver
         var source = declaration.SourceSymbol;
         var destination = declaration.DestinationSymbol;
 
-        // GroupBy+Last, not ToDictionary: two attributes of the same kind naming the same
-        // destination property (AllowMultiple = true on all four) would otherwise throw
-        // ArgumentException ("duplicate key") and crash the *entire* generator run for every
-        // mapping in the compilation, not just this one. Last-declared wins instead - and
-        // ReportDuplicates (AM017) flags the ambiguity rather than resolving it silently.
-        var explicitPropertiesGrouped = declaration.ExplicitProperties.GroupBy(x => x.DestinationProperty).ToArray();
-        ReportDuplicates(explicitPropertiesGrouped, "[MapProperty]", declaration.MethodHostSymbol, destination, report);
-        var explicitMappings = explicitPropertiesGrouped
-            .ToDictionary(g => g.Key, g => g.Last().SourceProperty);
+        // AllowMultiple attributes naming the same destination property: last-declared wins
+        // (see BuildExplicitConfiguration) and AM017 flags the ambiguity.
+        ReportDuplicates(declaration.ExplicitProperties.GroupBy(x => x.DestinationProperty).ToArray(), "[MapProperty]", declaration.MethodHostSymbol, destination, report);
+        ReportDuplicates(declaration.ExplicitConditions.GroupBy(x => x.DestinationProperty).ToArray(), "[MapCondition]", declaration.MethodHostSymbol, destination, report);
+        ReportDuplicates(declaration.ExplicitConverters.GroupBy(x => x.DestinationProperty).ToArray(), "[MapUsing]", declaration.MethodHostSymbol, destination, report);
+        ReportDuplicates(declaration.ExplicitDefaults.GroupBy(x => x.DestinationProperty).ToArray(), "[MapDefault]", declaration.MethodHostSymbol, destination, report);
+        ReportDuplicates((declaration.ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>()).GroupBy(x => x.DestinationProperty).ToArray(), "[MapCollectionKey]", declaration.MethodHostSymbol, destination, report);
 
-        var explicitConditionsGrouped = declaration.ExplicitConditions.GroupBy(x => x.DestinationProperty).ToArray();
-        ReportDuplicates(explicitConditionsGrouped, "[MapCondition]", declaration.MethodHostSymbol, destination, report);
-        var explicitConditions = explicitConditionsGrouped
-            .ToDictionary(g => g.Key, g => g.Last().ConditionMethodName);
-
-        var explicitConvertersGrouped = declaration.ExplicitConverters.GroupBy(x => x.DestinationProperty).ToArray();
-        ReportDuplicates(explicitConvertersGrouped, "[MapUsing]", declaration.MethodHostSymbol, destination, report);
-        var explicitConverters = explicitConvertersGrouped
-            .ToDictionary(g => g.Key, g => g.Last());
-
-        var explicitDefaultsGrouped = declaration.ExplicitDefaults.GroupBy(x => x.DestinationProperty).ToArray();
-        ReportDuplicates(explicitDefaultsGrouped, "[MapDefault]", declaration.MethodHostSymbol, destination, report);
-        var explicitDefaults = explicitDefaultsGrouped
-            .ToDictionary(g => g.Key, g => g.Last().DefaultValueLiteral);
-
-        var explicitCollectionKeysGrouped = (declaration.ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>())
-            .GroupBy(x => x.DestinationProperty).ToArray();
-        ReportDuplicates(explicitCollectionKeysGrouped, "[MapCollectionKey]", declaration.MethodHostSymbol, destination, report);
-        var explicitCollectionKeys = explicitCollectionKeysGrouped
-            .ToDictionary(g => g.Key, g => g.Last());
+        var configuration = BuildExplicitConfiguration(graph, declaration);
+        var explicitMappings = configuration.Properties;
+        var explicitConditions = configuration.Conditions;
+        var explicitConverters = configuration.Converters;
+        var explicitDefaults = configuration.Defaults;
+        var explicitCollectionKeys = configuration.CollectionKeys;
         var visitedDestinationProperties = new HashSet<string>();
 
         // Write-only properties (no getter) can't be a mapping source, so excluded here.
@@ -75,6 +59,7 @@ internal static partial class MappingResolver
             }
 
             visitedDestinationProperties.Add(destinationProperty.Name);
+            var owner = configuration.OwnerOf(destinationProperty.Name, declaration);
 
             var mapIgnoreAttributes = destinationProperty.GetAttributes()
                 .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIgnoreAttribute)
@@ -87,7 +72,7 @@ internal static partial class MappingResolver
             if (mapIgnoreAttributes.Any(a =>
                 a.ConstructorArguments.Length == 0 ||
                 (a.ConstructorArguments[0].Value is INamedTypeSymbol ignoredSource &&
-                    SymbolEqualityComparer.Default.Equals(ignoredSource, source))))
+                    (SymbolEqualityComparer.Default.Equals(ignoredSource, source) || configuration.IgnoresForInheritedSource(destinationProperty.Name, ignoredSource)))))
             {
                 // The property is always skipped below regardless, but any of these four
                 // per-property overrides configured against it for this exact mapping would
@@ -141,7 +126,7 @@ internal static partial class MappingResolver
                     ReportCollectionKeyNotApplicable(declaration, destinationProperty.Name, "it's computed by a [MapUsing] converter", report);
                 }
 
-                var converter = ResolveConverter(compilation, declaration.MethodHostSymbol, source, destinationProperty, explicitConverter.ConverterMethodName, declaration.ContextSymbol, report);
+                var converter = ResolveConverter(compilation, owner.MethodHostSymbol, owner.SourceSymbol, destinationProperty, explicitConverter.ConverterMethodName, declaration.ContextSymbol, report);
 
                 if (converter is null)
                 {
@@ -149,7 +134,7 @@ internal static partial class MappingResolver
                 }
 
                 // [MapCondition] can still gate a [MapUsing]-converted property; independent.
-                var converterCondition = ResolveCondition(compilation, declaration.MethodHostSymbol, source, destination, destinationProperty, explicitConditions, declaration.ContextSymbol, report);
+                var converterCondition = ResolveCondition(compilation, owner.MethodHostSymbol, owner.SourceSymbol, owner.DestinationSymbol, destinationProperty, explicitConditions, declaration.ContextSymbol, report);
 
                 if (!converterCondition.Success)
                 {
@@ -194,7 +179,7 @@ internal static partial class MappingResolver
                     DestinationIsRequired: destinationProperty.IsRequired,
                     ConverterMethodName: converter.Name,
                     DefaultValueLiteral: converterDefault,
-                    MethodHostType: TypeModel.From(declaration.MethodHostSymbol),
+                    MethodHostType: TypeModel.From(owner.MethodHostSymbol),
                     InlinedConverterProjectionTemplate: inlinedProjectionTemplate,
                     ConverterAcceptsContext: converterAcceptsContext,
                     ConditionAcceptsContext: converterCondition.AcceptsContext,
@@ -302,7 +287,7 @@ internal static partial class MappingResolver
                 continue;
             }
 
-            var condition = ResolveCondition(compilation, declaration.MethodHostSymbol, source, destination, destinationProperty, explicitConditions, declaration.ContextSymbol, report);
+            var condition = ResolveCondition(compilation, owner.MethodHostSymbol, owner.SourceSymbol, owner.DestinationSymbol, destinationProperty, explicitConditions, declaration.ContextSymbol, report);
 
             if (!condition.Success)
             {
@@ -370,7 +355,7 @@ internal static partial class MappingResolver
                 destinationProperty.IsRequired,
                 resolution.DestinationShape,
                 DefaultValueLiteral: propertyDefault,
-                MethodHostType: conditionMethodName is null ? null : TypeModel.From(declaration.MethodHostSymbol),
+                MethodHostType: conditionMethodName is null ? null : TypeModel.From(owner.MethodHostSymbol),
                 EnumConversion: resolution.EnumConversion,
                 SourceCountAccessor: resolution.SourceCountAccessor,
                 CollectionKey: collectionKey,

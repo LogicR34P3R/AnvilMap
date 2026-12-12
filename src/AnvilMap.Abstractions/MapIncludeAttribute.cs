@@ -50,4 +50,13 @@ public sealed class MapIncludeAttribute : Attribute
 
     /// <summary>The derived destination type <see cref="DerivedSourceType"/> maps to.</summary>
     public Type DerivedDestinationType { get; }
+
+    /// <summary>
+    /// When <see langword="true"/>, the derived mapping also uses this mapping's per-property
+    /// configuration ([MapProperty], [MapUsing], [MapCondition], [MapDefault], [MapCollectionKey]
+    /// and a [MapIgnore] scoped to this mapping's source type), so it doesn't have to be repeated on
+    /// every derived type. Configuration the derived mapping declares for a property replaces all of
+    /// this mapping's configuration for that property.
+    /// </summary>
+    public bool InheritConfiguration { get; set; }
 }
