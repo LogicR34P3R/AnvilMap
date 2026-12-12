@@ -69,13 +69,58 @@ public class CatDto : AnimalDto
     }
 
     [Fact]
-    public void SkipsProjectionAndReportsAM028()
+    public void Projection_IsAConditionalChainOfTypeTests()
     {
         var result = GeneratorTestHelper.Run(Source);
 
-        Assert.DoesNotContain("ProjectToAnimalDto", result.GeneratedSource);
-        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM028" && d.GetMessage().Contains("Animal"));
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+        Assert.DoesNotContain(result.GeneratorDiagnostics, d => d.Id == "AM028");
+        Assert.Contains(
+            "AnimalToAnimalDtoProjection = source => (source is global::Sample.Dog ? (global::Sample.AnimalDto)(new global::Sample.DogDto { Breed = ((global::Sample.Dog)source).Breed, Name = ((global::Sample.Dog)source).Name }) : source is global::Sample.Cat ? (global::Sample.AnimalDto)(new global::Sample.CatDto { IsIndoor = ((global::Sample.Cat)source).IsIndoor, Name = ((global::Sample.Cat)source).Name }) : new global::Sample.AnimalDto { Name = source.Name });",
+            result.GeneratedSource);
+    }
+
+    [Fact]
+    public void Projection_RunsAgainstAnInMemoryQueryable()
+    {
+        var result = GeneratorTestHelper.Run(Source + @"
+public static class Scenario
+{
+    public static string Run()
+    {
+        var animals = new Animal[] { new Dog { Name = ""rex"", Breed = ""lab"" }, new Cat { Name = ""tom"" }, new Animal { Name = ""x"" } };
+        var projected = System.Linq.Queryable.AsQueryable(animals).ProjectToAnimalDto();
+        return string.Join("","", System.Linq.Enumerable.Select(projected, d => d.GetType().Name));
+    }
+}
+");
+
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+        Assert.Equal("DogDto,CatDto,AnimalDto", (string)result.Assembly!.GetType("Sample.Scenario")!.GetMethod("Run")!.Invoke(null, null)!);
+    }
+
+    [Fact]
+    public void Projection_DerivedMappingThatCantBeProjected_ReportsAM028()
+    {
+        var result = GeneratorTestHelper.Run(@"
+using AnvilMap;
+
+namespace Sample;
+
+[MapTo(typeof(AnimalDto))]
+[MapInclude(typeof(AnimalDto), typeof(Dog), typeof(DogDto))]
+public class Animal { public string Name { get; set; } = """"; }
+
+[MapTo(typeof(DogDto))]
+public class Dog : Animal { public Dog? Parent { get; set; } }
+
+public class AnimalDto { public string Name { get; set; } = """"; }
+public class DogDto : AnimalDto { public DogDto? Parent { get; set; } }
+");
+
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM028" && d.GetMessage().Contains("'Sample.Animal' -> 'Sample.AnimalDto'"));
+        Assert.DoesNotContain("ProjectToAnimalDto", result.GeneratedSource);
     }
 
     [Fact]
@@ -294,7 +339,7 @@ public sealed class CatDto : AnimalDto
     }
 
     [Fact]
-    public void NestedReferenceToPolymorphicMapping_ExcludedFromOuterProjectionToo()
+    public void NestedReferenceToPolymorphicMapping_IsProjectedThroughTheSameChain()
     {
         var result = GeneratorTestHelper.Run(@"
 using AnvilMap;
@@ -336,8 +381,7 @@ public class ShelterDto
 }
 ");
 
-        Assert.DoesNotContain("ProjectToShelterDto", result.GeneratedSource);
-        Assert.DoesNotContain("ProjectToAnimalDto", result.GeneratedSource);
+        Assert.Contains("ShelterToShelterDtoProjection = source => new global::Sample.ShelterDto { Pet = (source.Pet is global::Sample.Dog ? (global::Sample.AnimalDto)(new global::Sample.DogDto { Breed = ((global::Sample.Dog)source.Pet).Breed, Name = ((global::Sample.Dog)source.Pet).Name }) : new global::Sample.AnimalDto { Name = source.Pet.Name }) };", result.GeneratedSource);
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
     }
 

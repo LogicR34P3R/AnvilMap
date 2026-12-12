@@ -803,11 +803,23 @@ public class AnimalDto { /* ... */ }
 
 A `[MapInclude]`-carrying mapping doesn't generate a two-argument `To{Dest}(source, destination)`
 overload (`AM027`) — there's no way to populate a caller-supplied `AnimalDto` instance as if it
-were a `DogDto` instead — and doesn't generate a `ProjectTo{Dest}()` SQL projection (`AM028`) —
-a runtime type-switch can't be expressed as a query-provider-translatable expression tree. The
-imperative `To{Dest}()` method is otherwise a normal, complete mapping method; use it after
-materializing query results if you need the polymorphic dispatch on data that came from a
-projection.
+were a `DogDto` instead.
+
+`ProjectTo{Dest}()` is polymorphic too. The projection is a chain of type tests, most-derived
+first, which EF Core translates to discriminator checks (TPH) or joined-table checks (TPT):
+
+```csharp
+source => source is Dog
+    ? (AnimalDto)new DogDto { Name = ((Dog)source).Name, Breed = ((Dog)source).Breed }
+    : new AnimalDto { Name = source.Name }
+```
+
+The same chain is used wherever the polymorphic mapping appears inside another projection: a
+nested `AnimalDto` property or a `List<AnimalDto>` element. Every derived type's mapped columns
+are selected. This is verified against SQLite for TPH and TPT hierarchies, at the top level, as
+a nested reference and inside a collection. If any derived mapping can't be projected itself
+(e.g. a self-referencing cycle), the polymorphic projection isn't generated (`AM028`); use the
+imperative `To{Dest}()` after materializing the query instead.
 
 The generic dispatcher (`GeneratedMappings.Map<TDestination>(source)`, `IMapper.Map(...)`)
 supports polymorphic dispatch too: a `Dog` handed in as a plain `object`/`Animal` still produces a
@@ -936,7 +948,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM025 | Error | A `[MapInclude]`'s derived source/destination type doesn't derive from the base mapping's own source/destination — that include was skipped. |
 | AM026 | Error | A `[MapInclude]`'s derived pair has no `[MapTo]`/`[MapFrom]` declaration of its own — that include was skipped. |
 | AM027 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because it's a polymorphic `[MapInclude]` mapping. |
-| AM028 | Info | The SQL projection was skipped because it's a polymorphic `[MapInclude]` mapping — a runtime type-switch can't be expressed as a translatable expression. |
+| AM028 | Info | A polymorphic `[MapInclude]` mapping's SQL projection wasn't generated because one of its derived mappings (or the base mapping) can't be projected. |
 | AM029 | Warning | The same derived source type is named by more than one `[MapInclude]` on this mapping — only the last one is used. |
 | AM030 | Warning | A `[MapUsing]`'s `InlineInProjection = true` couldn't inline the converter's body (not a single expression, or it references something that can't be safely inlined) — the projection falls back to a method call instead. |
 | AM031 | Error | A `[MapCollectionKey]` can't be applied — the property isn't a mapped element collection, its type doesn't support `Add`/`Remove`, a key property is missing or its types don't convert, or the element (or owning) mapping has no two-argument overload to update existing items with. The message gives the specific reason. |

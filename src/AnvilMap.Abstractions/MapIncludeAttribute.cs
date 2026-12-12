@@ -19,11 +19,10 @@ namespace AnvilMap;
 ///
 /// A mapping carrying at least one <see cref="MapIncludeAttribute"/> does not generate a
 /// two-argument <c>To{Dest}(source, destination)</c> overload - there's no way to populate a
-/// caller-supplied base-typed instance as if it were a derived-typed instance instead. It also
-/// does not generate a <c>ProjectTo{Dest}()</c> SQL projection - a runtime type-switch can't be
-/// expressed as a query-provider-translatable expression tree. Combining
-/// <see cref="MapToAttribute.GenerateReverse"/> with <see cref="MapIncludeAttribute"/> is not
-/// supported either, since reversing a type-switch has no runtime-type signal to switch back on
+/// caller-supplied base-typed instance as if it were a derived-typed instance instead. Its
+/// <c>ProjectTo{Dest}()</c> projection is a chain of type tests, one per derived pair. Combining
+/// <see cref="MapToAttribute.GenerateReverse"/> with <see cref="MapIncludeAttribute"/> isn't
+/// supported, since reversing a type-switch has no runtime-type signal to switch back on
 /// without a discriminator property.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true, Inherited = false)]

@@ -20,16 +20,6 @@ internal static partial class MappingEmitter
         bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
     {
-        if (mapping.Includes is { Count: > 0 })
-        {
-            report?.Invoke(Diagnostic.Create(
-                Diagnostics.PolymorphicProjectionUnsupported,
-                Location.None,
-                mapping.Source.DisplayName,
-                mapping.Destination.DisplayName));
-            return;
-        }
-
         // `visiting` guards against infinite recursion on a cyclic mapping graph; hitting an
         // already-visiting pair aborts the whole projection rather than truncating it.
         var visiting = new HashSet<(string, string)>();
@@ -41,7 +31,15 @@ internal static partial class MappingEmitter
             // mapping was dropped from byPair (AM018, already reported by
             // MappingEmitter.ReportOrphanedNestedMappings) hits the exact same code path below.
             // Only report AM002 when this mapping has no such already-explained reason.
-            if (!mappingsWithOrphanedNestedReference.Contains((mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName)))
+            if (mapping.Includes is { Count: > 0 })
+            {
+                report?.Invoke(Diagnostic.Create(
+                    Diagnostics.PolymorphicProjectionUnsupported,
+                    Location.None,
+                    mapping.Source.DisplayName,
+                    mapping.Destination.DisplayName));
+            }
+            else if (!mappingsWithOrphanedNestedReference.Contains((mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName)))
             {
                 report?.Invoke(Diagnostic.Create(
                     Diagnostics.ProjectionCycleSkipped,
@@ -92,10 +90,9 @@ internal static partial class MappingEmitter
     {
         var pairKey = (mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName);
 
-        // Also catches a nested/element reference to a polymorphic mapping declared elsewhere.
-        if (mapping.Includes is { Count: > 0 })
+        if (mapping.Includes is { Count: > 0 } includes)
         {
-            return null;
+            return BuildPolymorphicProjection(mapping, includes, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
         }
 
         if (!visiting.Add(pairKey))
@@ -242,6 +239,64 @@ internal static partial class MappingEmitter
 
         var constructorCall = $"new {mapping.Destination.FullyQualifiedName}({string.Join(", ", constructorArgs)})";
         return assignments.Count > 0 ? $"{constructorCall} {{ {string.Join(", ", assignments)} }}" : constructorCall;
+    }
+
+    // `source is Dog ? (AnimalDto)new DogDto { ... } : new AnimalDto { ... }`: type tests, casts
+    // and conditionals are all valid in an expression tree, unlike a switch or a pattern
+    // variable. Arms come most-derived first (the include order), each reading through a cast.
+    private static string? BuildPolymorphicProjection(
+        MappingModel mapping,
+        IReadOnlyList<PolymorphicIncludeModel> includes,
+        Dictionary<(string Source, string Destination), MappingModel> byPair,
+        string sourceExpr,
+        HashSet<(string, string)> visiting,
+        HashSet<string> destinationTypesUsingBind,
+        bool useNullableReferenceTypes,
+        System.Action<Diagnostic>? report)
+    {
+        var pairKey = (mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName);
+
+        if (!visiting.Add(pairKey))
+        {
+            return null;
+        }
+
+        var arms = new List<(string Test, string Body)>(includes.Count);
+
+        foreach (var include in includes)
+        {
+            var derivedSource = include.DerivedSource.FullyQualifiedName;
+
+            var armBody = byPair.TryGetValue((derivedSource, include.DerivedDestination.FullyQualifiedName), out var derivedMapping)
+                ? BuildProjectionInitializer(derivedMapping, byPair, $"(({derivedSource}){sourceExpr})", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report)
+                : null;
+
+            if (armBody is null)
+            {
+                visiting.Remove(pairKey);
+                return null;
+            }
+
+            arms.Add(($"{sourceExpr} is {derivedSource}", $"({mapping.Destination.FullyQualifiedName})({armBody})"));
+        }
+
+        visiting.Remove(pairKey);
+
+        var fallback = BuildProjectionInitializer(mapping with { Includes = null }, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
+
+        if (fallback is null)
+        {
+            return null;
+        }
+
+        var chain = fallback;
+
+        for (var i = arms.Count - 1; i >= 0; i--)
+        {
+            chain = $"{arms[i].Test} ? {arms[i].Body} : {chain}";
+        }
+
+        return $"({chain})";
     }
 
     private static string? BuildNestedProjection(

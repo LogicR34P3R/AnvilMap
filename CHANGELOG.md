@@ -42,6 +42,12 @@ All notable changes to this project are documented here. Format based on
   calls (or, with `InlineInProjection`, inlines) `M` instead of the converter, so untranslatable
   in-memory logic can have a SQL-friendly twin. A context-taking converter with one stays in the
   projection.
+- **Polymorphic SQL projections.** A `[MapInclude]` mapping now gets a `ProjectTo{Dest}()` built
+  from type tests (`source is Dog ? (AnimalDto)new DogDto { ... } : ...`), and other projections
+  that reference it, as a nested property or a collection element, no longer lose their whole
+  projection. Verified against SQLite for TPH and TPT hierarchies in a new
+  `AnvilMap.ProjectionTranslationTests` project. AM028 now only reports a polymorphic projection
+  that can't be built because a derived mapping can't be projected.
 
 ### Fixed
 

@@ -234,7 +234,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor PolymorphicProjectionUnsupported = new(
         id: "AM028",
         title: "SQL projection not generated for a polymorphic [MapInclude] mapping",
-        messageFormat: "A SQL projection for '{0}' -> '{1}' was not generated because it's a polymorphic [MapInclude] mapping - a runtime type-switch can't be expressed as a query-provider-translatable expression. The imperative mapping method is still available; use it after materializing results from the database.",
+        messageFormat: "A SQL projection for '{0}' -> '{1}' was not generated because one of its [MapInclude] derived mappings (or the base mapping itself) can't be projected. The imperative mapping method is still available; use it after materializing results from the database.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);

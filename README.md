@@ -143,8 +143,9 @@ and what happens when a name resolves more than one way.
 ### Polymorphic mapping
 
 `[MapInclude]` lets a base mapping dispatch on the source's runtime type, so a `Dog` produces a
-`DogDto` carrying `Breed`, not a base `AnimalDto` missing it. Imperative and generic-dispatcher
-only — it can't become a SQL projection or a two-argument overload. See USAGE.md's
+`DogDto` carrying `Breed`, not a base `AnimalDto` missing it. Hierarchies can be several levels
+deep, and `ProjectTo{Dest}()` projects them too (as SQL type tests); there's no two-argument
+overload. See USAGE.md's
 **[Polymorphic mapping](USAGE.md#polymorphic-mapping)** for the full write-up, including a
 `MaxDepth` interaction worth reading carefully if your hierarchy is also self-referential.
 
