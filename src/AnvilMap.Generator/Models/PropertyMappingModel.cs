@@ -36,4 +36,6 @@ internal sealed record PropertyMappingModel(
     // exactly List<T> or an array, whose Count/Length is cheap without enumerating.
     SourceCountAccessor SourceCountAccessor = SourceCountAccessor.None,
     // Set only for Kind == Enumerable with a validated [MapCollectionKey].
-    CollectionKeyModel? CollectionKey = null);
+    CollectionKeyModel? CollectionKey = null,
+    // Set only for Kind == Nested, when the mapping opted into UpdateNestedInPlace.
+    bool UpdateNestedInPlace = false);

@@ -121,6 +121,16 @@ internal static partial class MappingResolver
             declaration.Destination.DisplayName,
             reason));
 
+    private static void ReportNestedReplaced(
+        MappingDeclaration declaration, string destinationProperty, string reason, Action<Diagnostic>? report)
+        => report?.Invoke(Diagnostic.Create(
+            Diagnostics.NestedUpdateInPlaceNotApplicable,
+            declaration.MethodHostSymbol.Locations.FirstOrDefault() ?? Location.None,
+            destinationProperty,
+            declaration.Source.DisplayName,
+            declaration.Destination.DisplayName,
+            reason));
+
     private static IPropertySymbol? FindReadableProperty(INamedTypeSymbol type, string name)
         => GetInstanceProperties(type).FirstOrDefault(p => p.Name == name && p.GetMethod is not null);
 

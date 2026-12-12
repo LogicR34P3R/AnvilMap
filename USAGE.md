@@ -406,6 +406,36 @@ Other details:
 - Not carried over to a `GenerateReverse` mapping. Declare a separate `[MapCollectionKey]` on the
   destination type if the reverse direction needs one.
 
+## Updating nested objects in place
+
+The two-argument overload also replaces nested objects by default
+(`destination.Owner = source.Owner.ToOwner()`), which has the same problem for tracked entities.
+Opt in per mapping with `UpdateNestedInPlace`:
+
+```csharp
+[MapTo(typeof(Dialplan), UpdateNestedInPlace = true)]
+public sealed class DialplanDto
+{
+    public OwnerDto Owner { get; set; } = new();
+}
+```
+
+Each nested object is then mapped onto the destination's existing instance through the nested
+mapping's own two-argument overload, so it keeps its identity and any state the mapping doesn't
+touch (e.g. its database key):
+- If the destination's instance is `null`, a new one is mapped and assigned.
+- If the source's is `null`, the destination's is set to `null`.
+
+The option applies to the two-argument overload of the mapping that declares it. Nested mappings
+need their own `UpdateNestedInPlace` to go deeper. It combines with `[MapCollectionKey]`: keyed
+items are mapped onto through the element mapping's two-argument overload, which honors that
+mapping's own `UpdateNestedInPlace`.
+
+A nested property is still replaced, with an `AM032` info diagnostic explaining why, when its
+destination is a value type or the nested mapping has no two-argument overload. That happens when
+its destination has `init`-only properties, is built through a constructor, or is a polymorphic
+`[MapInclude]` mapping. Like `MaxDepth`, the option carries over to a `GenerateReverse` mapping.
+
 ## Naming-convention flattening
 
 When a destination property has no exact-name match and no explicit `[MapProperty]` override,
@@ -756,6 +786,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM029 | Warning | The same derived source type is named by more than one `[MapInclude]` on this mapping — only the last one is used. |
 | AM030 | Warning | A `[MapUsing]`'s `InlineInProjection = true` couldn't inline the converter's body (not a single expression, or it references something that can't be safely inlined) — the projection falls back to a method call instead. |
 | AM031 | Error | A `[MapCollectionKey]` can't be applied — the property isn't a mapped element collection, its type doesn't support `Add`/`Remove`, a key property is missing or its types don't convert, or the element (or owning) mapping has no two-argument overload to update existing items with. The message gives the specific reason. |
+| AM032 | Info | A mapping sets `UpdateNestedInPlace`, but a nested property is still replaced, because its destination is a value type or the nested mapping has no two-argument overload. |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.

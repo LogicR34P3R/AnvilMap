@@ -87,6 +87,10 @@ internal static class MappingDiscovery
                 .FirstOrDefault(x => x.Key == "MaxDepth")
                 .Value.Value as int? ?? 0;
 
+            var updateNestedInPlace = mapAttribute.NamedArguments
+                .FirstOrDefault(x => x.Key == "UpdateNestedInPlace")
+                .Value.Value as bool? ?? false;
+
             var sourceSymbol = declaringSideIsSource ? declaringSymbol : otherSide;
             var destinationSymbol = declaringSideIsSource ? otherSide : declaringSymbol;
 
@@ -103,7 +107,8 @@ internal static class MappingDiscovery
                 explicitDefaults,
                 maxDepth,
                 explicitIncludes,
-                explicitCollectionKeys));
+                explicitCollectionKeys,
+                updateNestedInPlace));
         }
 
         return result.ToImmutable();

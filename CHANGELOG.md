@@ -14,6 +14,10 @@ All notable changes to this project are documented here. Format based on
   items are added, and unmatched existing items are removed or, with
   `OnUnmatched = UnmatchedItemBehavior.Keep`, kept. New diagnostic AM031 reports declarations that
   can't be applied.
+- **Update nested objects in place with `UpdateNestedInPlace = true`** on `[MapTo]`/`[MapFrom]`.
+  The two-argument overload then maps each nested object onto the destination's existing instance
+  instead of replacing it. New info diagnostic AM032 reports nested properties that still have to
+  be replaced.
 
 ### Fixed
 

@@ -43,4 +43,11 @@ public sealed class MapFromAttribute : Attribute
     /// <see cref="MapToAttribute.MaxDepth"/> for the full explanation - behaves identically here.
     /// </summary>
     public int MaxDepth { get; set; }
+
+    /// <summary>
+    /// When <see langword="true"/>, the two-argument <c>To{Dest}(source, destination)</c> overload
+    /// maps nested objects onto the destination's existing instances instead of replacing them.
+    /// See <see cref="MapToAttribute.UpdateNestedInPlace"/> - behaves identically here.
+    /// </summary>
+    public bool UpdateNestedInPlace { get; set; }
 }

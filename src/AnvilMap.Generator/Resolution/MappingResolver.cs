@@ -328,6 +328,16 @@ internal static partial class MappingResolver
                 ? ResolveCollectionKey(compilation, declaration, destinationProperty, explicitCollectionKey, resolution, report)
                 : null;
 
+            var updateNestedInPlace = declaration.UpdateNestedInPlace &&
+                resolution.Kind == PropertyMappingKind.Nested &&
+                !destinationProperty.SetMethod!.IsInitOnly;
+
+            if (updateNestedInPlace && destinationProperty.Type.IsValueType)
+            {
+                ReportNestedReplaced(declaration, destinationProperty.Name, $"'{destinationProperty.Type.ToDisplayString()}' is a value type, so there's no existing instance to update", report);
+                updateNestedInPlace = false;
+            }
+
             properties.Add(new PropertyMappingModel(
                 flattenedSourcePath ?? sourceProperty.Name,
                 destinationProperty.Name,
@@ -347,7 +357,8 @@ internal static partial class MappingResolver
                 MethodHostType: conditionMethodName is null ? null : TypeModel.From(declaration.MethodHostSymbol),
                 EnumConversion: resolution.EnumConversion,
                 SourceCountAccessor: resolution.SourceCountAccessor,
-                CollectionKey: collectionKey));
+                CollectionKey: collectionKey,
+                UpdateNestedInPlace: updateNestedInPlace));
         }
 
         foreach (var unknownKeyProperty in explicitCollectionKeys.Keys.Where(name => !visitedDestinationProperties.Contains(name)))

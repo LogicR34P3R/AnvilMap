@@ -36,4 +36,14 @@ public sealed class MapToAttribute : Attribute
     /// different <see cref="MapToAttribute"/> declarations.
     /// </summary>
     public int MaxDepth { get; set; }
+
+    /// <summary>
+    /// When <see langword="true"/>, the two-argument <c>To{Dest}(source, destination)</c> overload
+    /// maps each nested object onto the destination's existing instance (keeping its identity,
+    /// e.g. an EF Core tracked entity) instead of replacing it with a new one. A
+    /// <see langword="null"/> destination instance is still replaced, and a <see langword="null"/>
+    /// source sets the destination to <see langword="null"/>. Falls back to replacement, with an
+    /// AM032 diagnostic, for a nested mapping that has no two-argument overload of its own.
+    /// </summary>
+    public bool UpdateNestedInPlace { get; set; }
 }

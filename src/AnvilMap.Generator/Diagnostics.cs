@@ -262,4 +262,12 @@ internal static class Diagnostics
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NestedUpdateInPlaceNotApplicable = new(
+        id: "AM032",
+        title: "Nested property replaced instead of updated in place",
+        messageFormat: "'{1}' -> '{2}' sets UpdateNestedInPlace, but nested property '{0}' is replaced rather than updated in place: {3}",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
 }

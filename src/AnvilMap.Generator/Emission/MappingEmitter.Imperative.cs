@@ -384,6 +384,12 @@ internal static partial class MappingEmitter
                 continue;
             }
 
+            if (!isRecursive && property.UpdateNestedInPlace)
+            {
+                EmitGuarded(writer, BuildConditionGuard(property), () => EmitNestedUpdateInPlace(writer, property, useNullableReferenceTypes));
+                continue;
+            }
+
             if (!isRecursive && ShouldUseLoopMaterialization(property))
             {
                 EmitLoopMaterializedAssignment(writer, property);
