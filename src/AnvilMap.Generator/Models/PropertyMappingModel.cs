@@ -34,4 +34,6 @@ internal sealed record PropertyMappingModel(
     EnumConversionKind? EnumConversion = null,
     // Set only for Kind == Enumerable - None unless the source property's own declared type is
     // exactly List<T> or an array, whose Count/Length is cheap without enumerating.
-    SourceCountAccessor SourceCountAccessor = SourceCountAccessor.None);
+    SourceCountAccessor SourceCountAccessor = SourceCountAccessor.None,
+    // Set only for Kind == Enumerable with a validated [MapCollectionKey].
+    CollectionKeyModel? CollectionKey = null);

@@ -360,6 +360,52 @@ wrapping `.ToImmutableArray()`/`new ObservableCollection<T>(...)` in your own co
 make it any more translatable than the automatic version, whether it's called as a method or
 spliced inline.
 
+## Updating collections by key
+
+By default, the two-argument `To{Dest}(source, destination)` overload *replaces* a collection
+property with a newly mapped one. For an EF Core tracked entity that's usually wrong: the tracked
+child entities are thrown away and new, untracked ones take their place. `[MapCollectionKey]`
+makes the overload update the existing collection instead, matching items by key:
+
+```csharp
+[MapTo(typeof(Dialplan))]
+[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class DialplanDto
+{
+    public List<RuleDto> Rules { get; set; } = new();
+}
+
+var entity = await db.Dialplans.Include(d => d.Rules).SingleAsync(d => d.Id == id);
+dto.ToDialplan(entity);
+await db.SaveChangesAsync();
+```
+
+For each source item:
+- an existing destination item with the same key is mapped onto in place, through the element
+  mapping's own two-argument overload, so it keeps its identity;
+- otherwise a new item is mapped and added.
+
+Existing destination items whose key has no matching source item are removed. Set
+`OnUnmatched = UnmatchedItemBehavior.Keep` to leave them alone instead (add-or-update, never
+delete). Whether EF Core then deletes a removed child depends on your relationship configuration.
+
+Other details:
+- A `null` source collection leaves the destination collection untouched. A `null` destination
+  collection is replaced with a newly mapped one.
+- With a key type that can be `null`, destination items with a `null` key are left alone and
+  source items with a `null` key are always added.
+- Two destination items with the same key throw `InvalidOperationException`, rather than one of
+  them being silently dropped.
+- The source key's type must be implicitly convertible to the destination key's type.
+- The element pair needs its own mapping with a two-argument overload, and so does the mapping
+  carrying the attribute. The destination collection's type must support `Add` and `Remove`
+  (`List<T>`, `ICollection<T>`, `HashSet<T>`, `ObservableCollection<T>`; not arrays,
+  `IEnumerable<T>` or `ImmutableArray<T>`), and the property must have a setter. Anything that
+  doesn't fit is reported as `AM031`.
+- Projections are unaffected: `.ProjectTo{Dest}()` always builds new instances.
+- Not carried over to a `GenerateReverse` mapping. Declare a separate `[MapCollectionKey]` on the
+  destination type if the reverse direction needs one.
+
 ## Naming-convention flattening
 
 When a destination property has no exact-name match and no explicit `[MapProperty]` override,
@@ -709,6 +755,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM028 | Info | The SQL projection was skipped because it's a polymorphic `[MapInclude]` mapping — a runtime type-switch can't be expressed as a translatable expression. |
 | AM029 | Warning | The same derived source type is named by more than one `[MapInclude]` on this mapping — only the last one is used. |
 | AM030 | Warning | A `[MapUsing]`'s `InlineInProjection = true` couldn't inline the converter's body (not a single expression, or it references something that can't be safely inlined) — the projection falls back to a method call instead. |
+| AM031 | Error | A `[MapCollectionKey]` can't be applied — the property isn't a mapped element collection, its type doesn't support `Add`/`Remove`, a key property is missing or its types don't convert, or the element (or owning) mapping has no two-argument overload to update existing items with. The message gives the specific reason. |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.

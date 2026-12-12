@@ -12,4 +12,5 @@ internal static class GeneratorConstants
     public const string MapUsingAttribute = "AnvilMap.MapUsingAttribute";
     public const string MapDefaultAttribute = "AnvilMap.MapDefaultAttribute";
     public const string MapIncludeAttribute = "AnvilMap.MapIncludeAttribute";
+    public const string MapCollectionKeyAttribute = "AnvilMap.MapCollectionKeyAttribute";
 }

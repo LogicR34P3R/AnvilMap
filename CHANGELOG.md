@@ -4,6 +4,25 @@ All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Keyed collection updates via `[MapCollectionKey]`.** The two-argument
+  `To{Dest}(source, destination)` overload can now update a collection property in place: items
+  are matched by key and mapped onto (keeping their identity, e.g. EF Core tracked entities), new
+  items are added, and unmatched existing items are removed or, with
+  `OnUnmatched = UnmatchedItemBehavior.Keep`, kept. New diagnostic AM031 reports declarations that
+  can't be applied.
+
+### Fixed
+
+- A destination with no usable constructor and no init-only property was emitted as
+  `new Dest()` and failed to compile (CS7036); it's now skipped with AM006 like other
+  unconstructible destinations.
+- A mutable destination built through a matched constructor no longer makes the dispatcher and
+  interceptors reference a two-argument overload that was never generated (CS1501).
+
 ## [1.1.0] - 2026-09-01
 
 ### Added

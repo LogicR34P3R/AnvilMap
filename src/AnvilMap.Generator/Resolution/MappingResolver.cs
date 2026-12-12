@@ -47,6 +47,13 @@ internal static partial class MappingResolver
         var explicitDefaults = explicitDefaultsGrouped
             .ToDictionary(g => g.Key, g => g.Last().DefaultValueLiteral);
 
+        var explicitCollectionKeysGrouped = (declaration.ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>())
+            .GroupBy(x => x.DestinationProperty).ToArray();
+        ReportDuplicates(explicitCollectionKeysGrouped, "[MapCollectionKey]", declaration.MethodHostSymbol, destination, report);
+        var explicitCollectionKeys = explicitCollectionKeysGrouped
+            .ToDictionary(g => g.Key, g => g.Last());
+        var visitedDestinationProperties = new HashSet<string>();
+
         // Write-only properties (no getter) can't be a mapping source, so excluded here.
         // GetInstanceProperties (not source.GetMembers() directly) also picks up properties
         // inherited from a base class - load-bearing for [MapInclude]'s polymorphic pairs, whose
@@ -66,6 +73,8 @@ internal static partial class MappingResolver
             {
                 continue;
             }
+
+            visitedDestinationProperties.Add(destinationProperty.Name);
 
             var mapIgnoreAttributes = destinationProperty.GetAttributes()
                 .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIgnoreAttribute)
@@ -106,6 +115,11 @@ internal static partial class MappingResolver
                     deadOverrides.Add("[MapProperty]");
                 }
 
+                if (explicitCollectionKeys.ContainsKey(destinationProperty.Name))
+                {
+                    deadOverrides.Add("[MapCollectionKey]");
+                }
+
                 if (deadOverrides.Count > 0)
                 {
                     report?.Invoke(Diagnostic.Create(
@@ -122,6 +136,11 @@ internal static partial class MappingResolver
 
             if (explicitConverters.TryGetValue(destinationProperty.Name, out var explicitConverter))
             {
+                if (explicitCollectionKeys.ContainsKey(destinationProperty.Name))
+                {
+                    ReportCollectionKeyNotApplicable(declaration, destinationProperty.Name, "it's computed by a [MapUsing] converter", report);
+                }
+
                 var converter = ResolveConverter(compilation, declaration.MethodHostSymbol, source, destinationProperty, explicitConverter.ConverterMethodName, report);
 
                 if (converter is null)
@@ -305,6 +324,10 @@ internal static partial class MappingResolver
                 destinationProperty, resolution.Kind.Value, sourceProperty.Type,
                 explicitDefaults, source, destination, report);
 
+            var collectionKey = explicitCollectionKeys.TryGetValue(destinationProperty.Name, out var explicitCollectionKey)
+                ? ResolveCollectionKey(compilation, declaration, destinationProperty, explicitCollectionKey, resolution, report)
+                : null;
+
             properties.Add(new PropertyMappingModel(
                 flattenedSourcePath ?? sourceProperty.Name,
                 destinationProperty.Name,
@@ -323,7 +346,17 @@ internal static partial class MappingResolver
                 DefaultValueLiteral: propertyDefault,
                 MethodHostType: conditionMethodName is null ? null : TypeModel.From(declaration.MethodHostSymbol),
                 EnumConversion: resolution.EnumConversion,
-                SourceCountAccessor: resolution.SourceCountAccessor));
+                SourceCountAccessor: resolution.SourceCountAccessor,
+                CollectionKey: collectionKey));
+        }
+
+        foreach (var unknownKeyProperty in explicitCollectionKeys.Keys.Where(name => !visitedDestinationProperties.Contains(name)))
+        {
+            ReportCollectionKeyNotApplicable(
+                declaration,
+                unknownKeyProperty,
+                $"'{destination.ToDisplayString()}' has no settable property with that name (get-only collection properties aren't mapped)",
+                report);
         }
 
         // A 'required' destination property that never made it into `properties` above (for

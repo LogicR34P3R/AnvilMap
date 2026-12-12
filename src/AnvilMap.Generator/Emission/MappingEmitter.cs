@@ -40,6 +40,8 @@ internal static partial class MappingEmitter
             validMappings.Add(mapping);
         }
 
+        validMappings = ValidateCollectionKeys(validMappings, report);
+
         // Keyed lookup for MappingEmitter.Projection.cs to inline a nested/element type's own
         // projection expression instead of calling a method (SQL projections can't call methods).
         var byPair = validMappings.ToDictionary(m => (m.Source.FullyQualifiedName, m.Destination.FullyQualifiedName));

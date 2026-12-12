@@ -254,4 +254,12 @@ internal static class Diagnostics
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MapCollectionKeyNotApplicable = new(
+        id: "AM031",
+        title: "[MapCollectionKey] can't be applied",
+        messageFormat: "The [MapCollectionKey] for destination property '{0}' on '{1}' -> '{2}' can't be applied: {3}. Fix the declaration, or remove the [MapCollectionKey] to have the two-argument overload replace the collection instead.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

@@ -51,6 +51,10 @@ internal static class MappingDiscovery
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapDefaultAttribute)
             .ToArray();
 
+        var mapCollectionKeyAttributes = declaringSymbol.GetAttributes()
+            .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapCollectionKeyAttribute)
+            .ToArray();
+
         var mapIncludeAttributes = declaringSymbol.GetAttributes()
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIncludeAttribute)
             .ToArray();
@@ -73,6 +77,7 @@ internal static class MappingDiscovery
             var explicitConverters = ExtractMatching(mapUsingAttributes, otherSide, TryCreateConverterMapping);
             var explicitDefaults = ExtractMatching(mapDefaultAttributes, otherSide, TryCreateDefaultMapping);
             var explicitIncludes = ExtractMatching(mapIncludeAttributes, otherSide, TryCreateIncludeMapping);
+            var explicitCollectionKeys = ExtractMatching(mapCollectionKeyAttributes, otherSide, TryCreateCollectionKeyMapping, argumentCount: 4);
 
             var generateReverse = mapAttribute.NamedArguments
                 .FirstOrDefault(x => x.Key == "GenerateReverse")
@@ -97,7 +102,8 @@ internal static class MappingDiscovery
                 explicitConverters,
                 explicitDefaults,
                 maxDepth,
-                explicitIncludes));
+                explicitIncludes,
+                explicitCollectionKeys));
         }
 
         return result.ToImmutable();
@@ -106,9 +112,9 @@ internal static class MappingDiscovery
     // Shared by all four companion-attribute kinds below: each one's ConstructorArguments[0]
     // must match the current [MapTo]/[MapFrom]'s own other-side type before the rest of its
     // arguments are even looked at - project returns null for anything that doesn't match or
-    // doesn't parse, and is only ever called with three-argument attribute shapes.
+    // doesn't parse.
     private static List<T> ExtractMatching<T>(
-        AttributeData[] attributes, INamedTypeSymbol otherSide, Func<AttributeData, T?> project)
+        AttributeData[] attributes, INamedTypeSymbol otherSide, Func<AttributeData, T?> project, int argumentCount = 3)
         where T : class
     {
         var result = new List<T>();
@@ -117,7 +123,7 @@ internal static class MappingDiscovery
         {
             // Defensive against invalid intermediate states (e.g. mid-edit in the IDE) - the
             // generator runs on every keystroke.
-            if (attribute.ConstructorArguments.Length != 3 ||
+            if (attribute.ConstructorArguments.Length != argumentCount ||
                 attribute.ConstructorArguments[0].Value is not INamedTypeSymbol candidateOtherSide ||
                 !SymbolEqualityComparer.Default.Equals(otherSide, candidateOtherSide))
             {
@@ -177,6 +183,23 @@ internal static class MappingDiscovery
         // instead of treating it as if [MapDefault] were never there.
         return !string.IsNullOrWhiteSpace(destinationProperty)
             ? new ExplicitDefaultMapping(destinationProperty!, FormatDefaultValueLiteral(attribute.ConstructorArguments[2]))
+            : null;
+    }
+
+    private static ExplicitCollectionKeyMapping? TryCreateCollectionKeyMapping(AttributeData attribute)
+    {
+        var destinationProperty = attribute.ConstructorArguments[1].Value?.ToString();
+        var sourceElementKey = attribute.ConstructorArguments[2].Value?.ToString();
+        var destinationElementKey = attribute.ConstructorArguments[3].Value?.ToString();
+
+        var onUnmatched = attribute.NamedArguments
+            .FirstOrDefault(x => x.Key == "OnUnmatched")
+            .Value.Value as int? ?? 0;
+
+        return !string.IsNullOrWhiteSpace(destinationProperty) &&
+               !string.IsNullOrWhiteSpace(sourceElementKey) &&
+               !string.IsNullOrWhiteSpace(destinationElementKey)
+            ? new ExplicitCollectionKeyMapping(destinationProperty!, sourceElementKey!, destinationElementKey!, RemoveUnmatched: onUnmatched == 0)
             : null;
     }
 

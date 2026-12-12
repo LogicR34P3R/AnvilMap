@@ -378,6 +378,12 @@ internal static partial class MappingEmitter
         {
             var isRecursive = recursionContext is not null && IsSelfRecursive(property, recursionContext);
 
+            if (!isRecursive && property.CollectionKey is not null)
+            {
+                EmitGuarded(writer, BuildConditionGuard(property), () => EmitKeyedCollectionUpdate(writer, property, useNullableReferenceTypes));
+                continue;
+            }
+
             if (!isRecursive && ShouldUseLoopMaterialization(property))
             {
                 EmitLoopMaterializedAssignment(writer, property);
@@ -446,13 +452,7 @@ internal static partial class MappingEmitter
         var elementValue = $"source.{property.SourcePropertyName}[i].To{property.ElementDestinationType.SimpleName}()";
         var destinationProperty = property.DestinationPropertyName;
 
-        string? guard = property.ConditionMethodName is null
-            ? null
-            : property.ConditionAcceptsDestination
-                ? $"{property.MethodHostType!.FullyQualifiedName}.{property.ConditionMethodName}(source, destination)"
-                : $"{property.MethodHostType!.FullyQualifiedName}.{property.ConditionMethodName}(source)";
-
-        void EmitBody()
+        EmitGuarded(writer, BuildConditionGuard(property), () =>
         {
             if (property.DestinationCollectionShape == CollectionShape.Array)
             {
@@ -472,21 +472,30 @@ internal static partial class MappingEmitter
                     writer.WriteLine($"destination.{destinationProperty}.Add({elementValue});");
                 }
             }
-        }
+        });
+    }
 
+    private static string? BuildConditionGuard(PropertyMappingModel property)
+        => property.ConditionMethodName is null
+            ? null
+            : property.ConditionAcceptsDestination
+                ? $"{property.MethodHostType!.FullyQualifiedName}.{property.ConditionMethodName}(source, destination)"
+                : $"{property.MethodHostType!.FullyQualifiedName}.{property.ConditionMethodName}(source)";
+
+    // Real braces, not writer.Indent(): a multi-statement body would otherwise only have its
+    // first line gated.
+    private static void EmitGuarded(CodeWriter writer, string? guard, System.Action emitBody)
+    {
         if (guard is null)
         {
-            EmitBody();
+            emitBody();
             return;
         }
 
-        // Multiple statements need real braces, unlike EmitAssignments' own single-statement
-        // guarded assignment above - writer.Indent() has none, so it would only gate the first
-        // line and let the for-loop run unconditionally.
         writer.WriteLine($"if ({guard})");
         using (writer.Block())
         {
-            EmitBody();
+            emitBody();
         }
     }
 

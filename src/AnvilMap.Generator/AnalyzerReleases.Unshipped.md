@@ -5,3 +5,4 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
+AM031 | AnvilMap | Error | [MapCollectionKey] can't be applied
