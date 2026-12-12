@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format based on
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-12
+
+One breaking change: the generated `GeneratedMappings` and `AnvilMapService` types are now
+`internal`, so several projects can declare mappings without colliding. See **Changed** below for
+what is and isn't affected.
+
 ### Added
 
 - **Keyed collection updates via `[MapCollectionKey]`.** The two-argument
@@ -68,7 +74,7 @@ All notable changes to this project are documented here. Format based on
   `Microsoft.Extensions.DependencyInjection.Abstractions`. It registers `AnvilMapService` as the
   singleton `IMapper` (`TryAdd`, so a second call or an existing registration wins).
 
-### Changed
+### Changed (breaking)
 
 - **`GeneratedMappings` and `AnvilMapService` are now `internal`**, and the `To{Dest}()`,
   `ProjectTo{Dest}()` and projection-field members moved to `GeneratedMappings_{Assembly}`.
