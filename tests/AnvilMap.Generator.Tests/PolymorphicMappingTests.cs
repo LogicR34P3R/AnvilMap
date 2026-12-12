@@ -379,7 +379,7 @@ public class DogDto
     }
 
     [Fact]
-    public void TransitivelyDerivedType_ReportsAM025_SingleLevelOnly()
+    public void TransitivelyDerivedType_CanBeIncludedDirectly()
     {
         var result = GeneratorTestHelper.Run(@"
 using AnvilMap;
@@ -420,9 +420,9 @@ public sealed class PuppyDto : DogDto
 }
 ");
 
-        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM025");
-        Assert.DoesNotContain("=> source switch", result.GeneratedSource);
-        GeneratorTestHelper.AssertNoUnexpectedErrors(result, "AM025");
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+        Assert.DoesNotContain(result.GeneratorDiagnostics, d => d.Id == "AM025");
+        Assert.Contains("global::Sample.Puppy d => d.ToPuppyDto(),", result.GeneratedSource);
     }
 
     [Fact]

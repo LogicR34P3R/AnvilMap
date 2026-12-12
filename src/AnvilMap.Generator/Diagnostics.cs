@@ -210,7 +210,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor MapIncludeNotDerived = new(
         id: "AM025",
         title: "[MapInclude] type isn't derived from the base mapping's source/destination",
-        messageFormat: "The [MapInclude] naming '{0}' / '{1}' requires both to derive directly (single level) from '{2}' / '{3}' respectively - this include was skipped",
+        messageFormat: "The [MapInclude] naming '{0}' / '{1}' requires them to derive from '{2}' / '{3}' respectively - this include was skipped",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

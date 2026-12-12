@@ -70,25 +70,24 @@ internal static partial class MappingResolver
 
         configuration.OwnProperties.UnionWith(configuration.ConfiguredProperties);
 
-        if (FindInheritedBase(graph, declaration) is not { } baseDeclaration)
+        foreach (var baseDeclaration in FindInheritedBases(graph, declaration))
         {
-            return configuration;
+            var inherited = BuildExplicitConfiguration(graph, baseDeclaration);
+            var configured = new HashSet<string>(configuration.ConfiguredProperties);
+
+            foreach (var name in inherited.ConfiguredProperties.Where(name => !configured.Contains(name)).ToList())
+            {
+                CopyEntry(inherited.Properties, configuration.Properties, name);
+                CopyEntry(inherited.Conditions, configuration.Conditions, name);
+                CopyEntry(inherited.Converters, configuration.Converters, name);
+                CopyEntry(inherited.Defaults, configuration.Defaults, name);
+                CopyEntry(inherited.CollectionKeys, configuration.CollectionKeys, name);
+                configuration.InheritedFrom[name] = inherited.OwnerOf(name, baseDeclaration);
+            }
+
+            configuration.InheritedSources.Add(baseDeclaration.SourceSymbol);
+            configuration.InheritedSources.AddRange(inherited.InheritedSources);
         }
-
-        var inherited = BuildExplicitConfiguration(graph, baseDeclaration);
-
-        foreach (var name in inherited.ConfiguredProperties.Where(name => !configuration.OwnProperties.Contains(name)).ToList())
-        {
-            CopyEntry(inherited.Properties, configuration.Properties, name);
-            CopyEntry(inherited.Conditions, configuration.Conditions, name);
-            CopyEntry(inherited.Converters, configuration.Converters, name);
-            CopyEntry(inherited.Defaults, configuration.Defaults, name);
-            CopyEntry(inherited.CollectionKeys, configuration.CollectionKeys, name);
-            configuration.InheritedFrom[name] = inherited.OwnerOf(name, baseDeclaration);
-        }
-
-        configuration.InheritedSources.Add(baseDeclaration.SourceSymbol);
-        configuration.InheritedSources.AddRange(inherited.InheritedSources);
 
         return configuration;
     }
@@ -101,15 +100,18 @@ internal static partial class MappingResolver
         }
     }
 
-    // The base must be the direct base on both sides (the same rule [MapInclude] enforces), which
-    // also makes the walk up the chain finite.
-    private static MappingDeclaration? FindInheritedBase(MappingGraph graph, MappingDeclaration declaration)
-        => graph.GetMappings().FirstOrDefault(candidate =>
-            SymbolEqualityComparer.Default.Equals(declaration.SourceSymbol.BaseType, candidate.SourceSymbol) &&
-            SymbolEqualityComparer.Default.Equals(declaration.DestinationSymbol.BaseType, candidate.DestinationSymbol) &&
-            candidate.ExplicitIncludes is { Count: > 0 } includes &&
-            includes.Any(include =>
-                include.InheritConfiguration &&
-                include.DerivedSourceType == declaration.Source &&
-                include.DerivedDestinationType == declaration.Destination));
+    // Every mapping that includes this pair with InheritConfiguration, nearest ancestor first so
+    // its configuration wins. Requiring a strict ancestor on both sides keeps the walk finite.
+    private static IEnumerable<MappingDeclaration> FindInheritedBases(MappingGraph graph, MappingDeclaration declaration)
+        => graph.GetMappings()
+            .Where(candidate =>
+                DerivesFrom(declaration.SourceSymbol, candidate.SourceSymbol) &&
+                DerivesFrom(declaration.DestinationSymbol, candidate.DestinationSymbol) &&
+                candidate.ExplicitIncludes is { Count: > 0 } includes &&
+                includes.Any(include =>
+                    include.InheritConfiguration &&
+                    include.DerivedSourceType == declaration.Source &&
+                    include.DerivedDestinationType == declaration.Destination))
+            .OrderByDescending(candidate => InheritanceDepth(candidate.SourceSymbol))
+            .ToList();
 }

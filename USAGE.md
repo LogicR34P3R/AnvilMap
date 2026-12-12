@@ -747,15 +747,23 @@ public class CatDto : AnimalDto
 `AnimalDto` mapping. `[MapInclude]`'s three arguments are the base mapping's own destination type
 (needed since `[MapTo]` allows more than one destination per source), the derived source type,
 and the derived destination type.
-
 Each derived pair (`Dog`/`DogDto`, `Cat`/`CatDto`) needs its own ordinary `[MapTo]`/`[MapFrom]`
 declaration — `[MapInclude]` only wires an already-declared mapping into the base type's dispatch,
 it doesn't declare one itself; a pair with no mapping of its own is `AM026`. Both the derived
-source and derived destination must derive directly (one level) from the base mapping's own
-source/destination — checked independently, so a derived source that's correctly related but
-whose derived destination *isn't* still reports `AM025`, same as the reverse. A deeper hierarchy
-(`Puppy : Dog : Animal`) isn't supported yet — naming `Puppy` directly on `Animal` also reports
-`AM025`. Naming the same derived source in more than one `[MapInclude]` is `AM029`; only the last
+source and derived destination must derive from the base mapping's own source/destination —
+checked independently, so a derived source that's correctly related but whose derived
+destination *isn't* still reports `AM025`, same as the reverse. Naming the same derived source in
+more than one `[MapInclude]` is `AM029`; only the last one is used, since two identical switch
+arms would otherwise fail to compile.
+
+Deeper hierarchies (`Puppy : Dog : Animal`) work in two ways, and both can be mixed:
+- Chained: `Animal` includes `Dog`, and `Dog`'s own mapping includes `Puppy`. `ToAnimalDto()`
+  dispatches to `ToDogDto()`, which dispatches to `ToPuppyDto()`.
+- Direct: `Animal` includes `Puppy` itself. The switch arms are ordered most-derived first, so a
+  `Puppy` never stops at a `Dog` arm.
+
+The generic dispatcher and `IMapper` follow both: `GeneratedMappings.Map<AnimalDto>(puppy)`
+produces a `PuppyDto` either way.
 one is used, since two identical switch arms would otherwise fail to compile.
 
 Like `[MapProperty]`/`[MapCondition]`/`[MapUsing]`/`[MapDefault]`, `[MapInclude]` can also be
@@ -820,7 +828,8 @@ public class Dog : Animal { }
   too.
 - Configuration is replaced per property: if the derived mapping declares any of these attributes
   for a property, none of the base's configuration for that property is used.
-- It chains: when `Dog → DogDto` includes `Puppy → PuppyDto` with `InheritConfiguration = true`
+- It chains across levels, whether the includes are chained or name a deeper type directly:
+  when `Dog → DogDto` includes `Puppy → PuppyDto` with `InheritConfiguration = true`
   as well, `Puppy → PuppyDto` gets both `Dog`'s and `Animal`'s configuration, the nearer one
   winning per property.
 
@@ -900,7 +909,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM022 | Info | An automatic `enum` → `string` conversion (via `.ToString()`) was left out of the SQL projection — most query providers can't translate it. The imperative mapper still applies it. |
 | AM023 | Info | An `ImmutableArray<T>`/`ObservableCollection<T>` destination property was left out of the SQL projection — not confirmed translatable by SQL query providers. The imperative mapper still materializes it. |
 | AM024 | Warning | `GenerateReverse` was combined with `[MapInclude]`, which isn't supported — reversing a type-switch has no runtime-type signal to switch back on without a discriminator property. The forward mapping is still generated. |
-| AM025 | Error | A `[MapInclude]`'s derived source/destination type doesn't derive directly (one level) from the base mapping's own source/destination — that include was skipped. |
+| AM025 | Error | A `[MapInclude]`'s derived source/destination type doesn't derive from the base mapping's own source/destination — that include was skipped. |
 | AM026 | Error | A `[MapInclude]`'s derived pair has no `[MapTo]`/`[MapFrom]` declaration of its own — that include was skipped. |
 | AM027 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because it's a polymorphic `[MapInclude]` mapping. |
 | AM028 | Info | The SQL projection was skipped because it's a polymorphic `[MapInclude]` mapping — a runtime type-switch can't be expressed as a translatable expression. |
@@ -996,8 +1005,7 @@ manual `.csproj` edits required.
 ## What it doesn't do
 
 Straightforward entity↔DTO shapes are the target use case. Not supported: dictionary mapping,
-transitive (multi-level) polymorphic dispatch (`[MapInclude]` only sees one level of inheritance —
-see "Polymorphic mapping" above), async mapping, or before/after-map hooks. Converters are
-static and services are never resolved at runtime; pass them in through a mapping context (see
-"Passing a mapping context" above). `MaxDepth` only guards direct self-reference, not
-a cycle spanning two different `[MapTo]` declarations.
+async mapping, or before/after-map hooks. Converters are static and services are never resolved
+at runtime; pass them in through a mapping context (see "Passing a mapping context" above).
+`MaxDepth` only guards direct self-reference, not a cycle spanning two different `[MapTo]`
+declarations.

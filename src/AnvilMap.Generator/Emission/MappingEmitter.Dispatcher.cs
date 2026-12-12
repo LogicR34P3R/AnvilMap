@@ -23,6 +23,13 @@ internal static partial class MappingEmitter
             : "Dictionary<(Type Source, Type Destination), Func<object, object, object>>";
         var freeze = useFrozenDictionary ? ".ToFrozenDictionary()" : "";
 
+        var byPair = new Dictionary<(string Source, string Destination), MappingModel>();
+
+        foreach (var mapping in mappings)
+        {
+            byPair[(mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName)] = mapping;
+        }
+
         // Emitted into the generated file itself so a consumer can see which implementation
         // they got without reading this generator's source.
         writer.WriteLine(useFrozenDictionary
@@ -49,6 +56,13 @@ internal static partial class MappingEmitter
                         foreach (var include in includes)
                         {
                             writer.WriteLine($"[(typeof({include.DerivedSource.FullyQualifiedName}), typeof({destination}))] = s => (({include.DerivedSource.FullyQualifiedName})s).To{include.DerivedDestination.SimpleName}(),");
+                        }
+
+                        // Types only reachable through an included mapping's own includes; the
+                        // base method's type switch already routes them to the right level.
+                        foreach (var transitiveSource in CollectTransitiveIncludeSources(mapping, byPair))
+                        {
+                            writer.WriteLine($"[(typeof({transitiveSource}), typeof({destination}))] = s => (({source})s).To{simpleName}(),");
                         }
                     }
                 }
@@ -142,6 +156,40 @@ internal static partial class MappingEmitter
             using (writer.Indent())
             {
                 writer.WriteLine("$\"No generated mapping exists from {typeof(TSource)} to {typeof(TDestination)}.\");");
+            }
+        }
+    }
+
+    private static IEnumerable<string> CollectTransitiveIncludeSources(
+        MappingModel mapping,
+        IReadOnlyDictionary<(string Source, string Destination), MappingModel> byPair)
+    {
+        var seen = new HashSet<string> { mapping.Source.FullyQualifiedName };
+        var pending = new Queue<PolymorphicIncludeModel>();
+
+        foreach (var include in mapping.Includes!)
+        {
+            seen.Add(include.DerivedSource.FullyQualifiedName);
+            pending.Enqueue(include);
+        }
+
+        while (pending.Count > 0)
+        {
+            var include = pending.Dequeue();
+
+            if (!byPair.TryGetValue((include.DerivedSource.FullyQualifiedName, include.DerivedDestination.FullyQualifiedName), out var included) ||
+                included.Includes is not { Count: > 0 } nestedIncludes)
+            {
+                continue;
+            }
+
+            foreach (var nested in nestedIncludes)
+            {
+                if (seen.Add(nested.DerivedSource.FullyQualifiedName))
+                {
+                    pending.Enqueue(nested);
+                    yield return nested.DerivedSource.FullyQualifiedName;
+                }
             }
         }
     }

@@ -42,10 +42,10 @@ internal static partial class MappingResolver
         foreach (var group in groupedByDerivedSource)
         {
             var include = group.Last();
-            var sourceDerives = SymbolEqualityComparer.Default.Equals(
-                include.DerivedSourceSymbol.BaseType, declaration.SourceSymbol);
-            var destinationDerives = SymbolEqualityComparer.Default.Equals(
-                include.DerivedDestinationSymbol.BaseType, declaration.DestinationSymbol);
+            var sourceDerives = DerivesFrom(
+                include.DerivedSourceSymbol, declaration.SourceSymbol);
+            var destinationDerives = DerivesFrom(
+                include.DerivedDestinationSymbol, declaration.DestinationSymbol);
 
             if (!sourceDerives || !destinationDerives)
             {
@@ -77,9 +77,35 @@ internal static partial class MappingResolver
                 continue;
             }
 
-            results.Add(new PolymorphicIncludeModel(include.DerivedSourceType, include.DerivedDestinationType, passContext));
+            results.Add(new PolymorphicIncludeModel(include.DerivedSourceType, include.DerivedDestinationType, passContext, InheritanceDepth(include.DerivedSourceSymbol)));
         }
 
-        return results.Count > 0 ? results : null;
+        // Most-derived first: a switch arm for a base type placed earlier would subsume it (CS8510).
+        return results.Count > 0 ? results.OrderByDescending(x => x.SourceDepth).ToList() : null;
+    }
+
+    private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol ancestor)
+    {
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int InheritanceDepth(INamedTypeSymbol type)
+    {
+        var depth = 0;
+
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            depth++;
+        }
+
+        return depth;
     }
 }

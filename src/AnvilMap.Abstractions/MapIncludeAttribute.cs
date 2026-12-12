@@ -8,7 +8,7 @@ namespace AnvilMap;
 /// <see cref="MapFromAttribute"/>) - one <see cref="MapIncludeAttribute"/> per derived pair. Both
 /// the derived source and derived destination type must independently carry their own
 /// <see cref="MapToAttribute"/>/<see cref="MapFromAttribute"/> mapping, and each must derive
-/// directly (single level only) from the decorated type's own source/destination respectively.
+/// (directly or through intermediate types) from the decorated type's own source/destination respectively.
 /// </summary>
 /// <remarks>
 /// Can also be placed on a destination type decorated with <see cref="MapFromAttribute"/>

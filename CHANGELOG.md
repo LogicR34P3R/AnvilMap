@@ -34,6 +34,10 @@ All notable changes to this project are documented here. Format based on
   derived mapping reuses the base mapping's `[MapProperty]`, `[MapUsing]`, `[MapCondition]`,
   `[MapDefault]`, `[MapCollectionKey]` and source-scoped `[MapIgnore]`. The derived mapping's own
   attributes replace the base's per property, and inheritance chains through nested includes.
+- **Multi-level `[MapInclude]` hierarchies.** A base mapping can include a type derived through
+  intermediate types (`Puppy : Dog : Animal`) directly; switch arms are ordered most-derived first.
+  The generic dispatcher and `IMapper` now also dispatch types reached through chained includes
+  (`Animal` includes `Dog`, `Dog` includes `Puppy`), which previously threw.
 
 ### Fixed
 
