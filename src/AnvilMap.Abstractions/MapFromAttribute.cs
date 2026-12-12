@@ -50,4 +50,10 @@ public sealed class MapFromAttribute : Attribute
     /// See <see cref="MapToAttribute.UpdateNestedInPlace"/> - behaves identically here.
     /// </summary>
     public bool UpdateNestedInPlace { get; set; }
+
+    /// <summary>
+    /// A type passed into every generated mapping method as an extra <c>context</c> argument.
+    /// See <see cref="MapToAttribute.Context"/> - behaves identically here.
+    /// </summary>
+    public Type? Context { get; set; }
 }

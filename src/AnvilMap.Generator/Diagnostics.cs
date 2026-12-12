@@ -270,4 +270,28 @@ internal static class Diagnostics
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ContextNotSupplied = new(
+        id: "AM033",
+        title: "A called mapping needs a context this mapping can't supply",
+        messageFormat: "{4} on '{0}' -> '{1}' uses the mapping '{2}' -> '{3}', which takes a '{5}' context, but {6}. Give '{0}' -> '{1}' a compatible Context, or remove the Context from '{2}' -> '{3}'.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ContextConverterExcludedFromProjection = new(
+        id: "AM034",
+        title: "Property excluded from SQL projection because its converter takes the mapping context",
+        messageFormat: "Property '{0}' was left out of the SQL projection for '{1}' -> '{2}' because its [MapUsing] converter takes the mapping context, which a projection has no value for",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ContextMappingNotDispatchable = new(
+        id: "AM035",
+        title: "Mapping with a context isn't reachable through the generic dispatcher or IMapper",
+        messageFormat: "'{0}' -> '{1}' takes a '{2}' context, so GeneratedMappings.Map and IMapper don't cover it - call '{3}(source, context)' directly",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
 }

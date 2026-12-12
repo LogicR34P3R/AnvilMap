@@ -436,6 +436,62 @@ destination is a value type or the nested mapping has no two-argument overload. 
 its destination has `init`-only properties, is built through a constructor, or is a polymorphic
 `[MapInclude]` mapping. Like `MaxDepth`, the option carries over to a `GenerateReverse` mapping.
 
+## Passing a mapping context
+
+Converters are static, but some need runtime state: a lookup table, a tenant, or a service.
+Declare a context type on the mapping and pass the value in when you map:
+
+```csharp
+public sealed class DialplanContext(IOwnerLookup owners)
+{
+    public IOwnerLookup Owners { get; } = owners;
+}
+
+[MapTo(typeof(Dialplan), Context = typeof(DialplanContext))]
+[MapUsing(typeof(Dialplan), nameof(Dialplan.Owner), nameof(ResolveOwner))]
+[MapCondition(typeof(Dialplan), nameof(Dialplan.Name), nameof(CanRename))]
+public sealed class DialplanDto
+{
+    public int OwnerId { get; set; }
+    public string Name { get; set; } = "";
+
+    public static Owner ResolveOwner(DialplanDto source, DialplanContext context)
+        => context.Owners.Find(source.OwnerId);
+
+    public static bool CanRename(DialplanDto source, Dialplan? destination, DialplanContext context)
+        => context.Owners.CanRename(destination);
+}
+
+var entity = dto.ToDialplan(new DialplanContext(owners));
+dto.ToDialplan(existingEntity, context);
+```
+
+The generated methods take the context as their last parameter, `To{Dest}(source, context)` and
+`To{Dest}(source, destination, context)`, in place of the overloads without it, so the context
+can't be forgotten. Your code (or a DI-registered factory) creates the context, so it can hold
+anything a constructor can receive.
+
+With a context declared:
+- A `[MapUsing]` converter may take `(TSource, TContext)` as well as `(TSource)`.
+- A `[MapCondition]` method may take `(TSource, TDestination?, TContext)` or
+  `(TSource, TContext)` as well as the usual shapes. The signature with the most parameters wins.
+- The context's parameter type may be the declared type or anything it implicitly converts to
+  (e.g. a base class or interface).
+
+The context flows on through nested objects, collection elements, keyed collection updates,
+`UpdateNestedInPlace`, `MaxDepth` recursion and `[MapInclude]` derived mappings, whenever the
+called mapping declares a context of its own. That context must be the same type as the caller's,
+or one the caller's implicitly converts to. A mapping without a context can't call one that has a
+context: that's error `AM033`. A called mapping without a context is used as usual.
+
+Context mappings are left out of a few places that have no context to give:
+- The generic `GeneratedMappings.Map`, `IMapper` and interceptors don't cover them (`AM035`);
+  call `To{Dest}(source, context)` directly.
+- `ProjectTo{Dest}` leaves out a property whose converter takes the context (`AM034`); a
+  constructor argument gets its type's default instead. Other properties project as usual.
+
+`Context` carries over to a `GenerateReverse` mapping.
+
 ## Naming-convention flattening
 
 When a destination property has no exact-name match and no explicit `[MapProperty]` override,
@@ -787,6 +843,9 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM030 | Warning | A `[MapUsing]`'s `InlineInProjection = true` couldn't inline the converter's body (not a single expression, or it references something that can't be safely inlined) — the projection falls back to a method call instead. |
 | AM031 | Error | A `[MapCollectionKey]` can't be applied — the property isn't a mapped element collection, its type doesn't support `Add`/`Remove`, a key property is missing or its types don't convert, or the element (or owning) mapping has no two-argument overload to update existing items with. The message gives the specific reason. |
 | AM032 | Info | A mapping sets `UpdateNestedInPlace`, but a nested property is still replaced, because its destination is a value type or the nested mapping has no two-argument overload. |
+| AM033 | Error | A nested, collection-element or `[MapInclude]` mapping declares a `Context` that the calling mapping can't pass on: it has no `Context`, or one that isn't implicitly convertible. |
+| AM034 | Info | A property is left out of the `ProjectTo{Dest}` projection because its `[MapUsing]` converter takes the mapping context. |
+| AM035 | Info | A mapping with a `Context` isn't reachable through `GeneratedMappings.Map`, `IMapper` or interceptors; call `To{Dest}(source, context)` directly. |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.
@@ -872,7 +931,7 @@ manual `.csproj` edits required.
 
 Straightforward entity↔DTO shapes are the target use case. Not supported: dictionary mapping,
 transitive (multi-level) polymorphic dispatch (`[MapInclude]` only sees one level of inheritance —
-see "Polymorphic mapping" above), async mapping, before/after-map hooks, or DI-injected custom
-converters (`[MapUsing]` is static-only, by design — no runtime service resolution, matching the
-"no runtime cost, no runtime surprises" goal). `MaxDepth` only guards direct self-reference, not
+see "Polymorphic mapping" above), async mapping, or before/after-map hooks. Converters are
+static and services are never resolved at runtime; pass them in through a mapping context (see
+"Passing a mapping context" above). `MaxDepth` only guards direct self-reference, not
 a cycle spanning two different `[MapTo]` declarations.

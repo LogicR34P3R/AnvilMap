@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 
 namespace AnvilMap.Generator;
@@ -16,6 +17,7 @@ internal static partial class MappingEmitter
         HashSet<(string Source, string Destination)> mappingsWithOrphanedNestedReference,
         List<string> projectionFieldInitializers,
         HashSet<string> destinationTypesUsingBind,
+        bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
     {
         if (mapping.Includes is { Count: > 0 })
@@ -31,7 +33,7 @@ internal static partial class MappingEmitter
         // `visiting` guards against infinite recursion on a cyclic mapping graph; hitting an
         // already-visiting pair aborts the whole projection rather than truncating it.
         var visiting = new HashSet<(string, string)>();
-        var body = BuildProjectionInitializer(mapping, byPair, "source", visiting, destinationTypesUsingBind, report);
+        var body = BuildProjectionInitializer(mapping, byPair, "source", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
 
         if (body is null)
         {
@@ -85,6 +87,7 @@ internal static partial class MappingEmitter
         string sourceExpr,
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
+        bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
     {
         var pairKey = (mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName);
@@ -140,6 +143,17 @@ internal static partial class MappingEmitter
                 continue;
             }
 
+            if (property is { Kind: PropertyMappingKind.Converted, ConverterAcceptsContext: true })
+            {
+                report?.Invoke(Diagnostic.Create(
+                    Diagnostics.ContextConverterExcludedFromProjection,
+                    Location.None,
+                    property.DestinationPropertyName,
+                    mapping.Source.DisplayName,
+                    mapping.Destination.DisplayName));
+                continue;
+            }
+
             // Same treatment - ImmutableArray/ObservableCollection materialization isn't
             // confirmed translatable by SQL query providers (AM023), unlike List/Array/HashSet.
             if (property is { Kind: PropertyMappingKind.Enumerable, DestinationCollectionShape: CollectionShape.ImmutableArray or CollectionShape.ObservableCollection })
@@ -160,10 +174,10 @@ internal static partial class MappingEmitter
                     $"{sourceExpr}.{property.SourcePropertyName}",
 
                 PropertyMappingKind.Nested =>
-                    BuildNestedProjection(property, byPair, $"{sourceExpr}.{property.SourcePropertyName}", visiting, destinationTypesUsingBind, report),
+                    BuildNestedProjection(property, byPair, $"{sourceExpr}.{property.SourcePropertyName}", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
 
                 PropertyMappingKind.Enumerable =>
-                    BuildEnumerableProjection(property, byPair, sourceExpr, visiting, destinationTypesUsingBind, report),
+                    BuildEnumerableProjection(property, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
 
                 // Splice the converter's body in place of a call when eligible for inlining.
                 PropertyMappingKind.Converted =>
@@ -215,9 +229,15 @@ internal static partial class MappingEmitter
         }
 
         var constructorArgs = new List<string>(mapping.ConstructorParameterProperties!.Count);
+
+        // A constructor argument left out of the projection above gets its default, same as an
+        // excluded initializer property.
+        var byName = mapping.Properties.ToDictionary(p => p.DestinationPropertyName);
         foreach (var name in mapping.ConstructorParameterProperties!)
         {
-            constructorArgs.Add(valueByProperty[name]);
+            constructorArgs.Add(valueByProperty.TryGetValue(name, out var value)
+                ? value
+                : $"default({byName[name].DestinationType.FullyQualifiedName}){(useNullableReferenceTypes ? "!" : "")}");
         }
 
         var constructorCall = $"new {mapping.Destination.FullyQualifiedName}({string.Join(", ", constructorArgs)})";
@@ -230,6 +250,7 @@ internal static partial class MappingEmitter
         string sourceExpr,
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
+        bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
     {
         if (!byPair.TryGetValue((property.SourceType.FullyQualifiedName, property.DestinationType.FullyQualifiedName), out var nested))
@@ -237,7 +258,7 @@ internal static partial class MappingEmitter
             return null;
         }
 
-        return BuildProjectionInitializer(nested, byPair, sourceExpr, visiting, destinationTypesUsingBind, report);
+        return BuildProjectionInitializer(nested, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
     }
 
     private static string? BuildEnumerableProjection(
@@ -246,6 +267,7 @@ internal static partial class MappingEmitter
         string outerSourceExpr,
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
+        bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
     {
         if (property.ElementSourceType is null || property.ElementDestinationType is null)
@@ -270,7 +292,7 @@ internal static partial class MappingEmitter
             return null;
         }
 
-        var elementInitializer = BuildProjectionInitializer(elementMapping, byPair, "x", visiting, destinationTypesUsingBind, report);
+        var elementInitializer = BuildProjectionInitializer(elementMapping, byPair, "x", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
 
         if (elementInitializer is null)
         {

@@ -28,9 +28,11 @@ internal sealed record MappingDeclaration(
     int MaxDepth = 0,
     IReadOnlyList<ExplicitIncludeMapping>? ExplicitIncludes = null,
     IReadOnlyList<ExplicitCollectionKeyMapping>? ExplicitCollectionKeys = null,
-    bool UpdateNestedInPlace = false)
+    bool UpdateNestedInPlace = false,
+    TypeModel? Context = null,
+    ITypeSymbol? ContextSymbol = null)
 {
-    // Hand-written Equals/GetHashCode, deliberately excluding SourceSymbol/DestinationSymbol/
+    // Hand-written Equals/GetHashCode, deliberately excluding SourceSymbol/DestinationSymbol/ContextSymbol/
     // MethodHostSymbol: Roslyn symbols aren't safely comparable across incremental-generator
     // runs (see TypeModel.cs's own comment - that's exactly why Source/Destination exist as a
     // TypeModel pair alongside the raw symbols here), so leaving them in the synthesized
@@ -46,6 +48,7 @@ internal sealed record MappingDeclaration(
         && GenerateReverse == other.GenerateReverse
         && MaxDepth == other.MaxDepth
         && UpdateNestedInPlace == other.UpdateNestedInPlace
+        && Context == other.Context
         && ExplicitProperties.SequenceEqual(other.ExplicitProperties)
         && ExplicitConditions.SequenceEqual(other.ExplicitConditions)
         && ExplicitConverters.SequenceEqual(other.ExplicitConverters)
@@ -62,6 +65,7 @@ internal sealed record MappingDeclaration(
             GenerateReverse,
             MaxDepth,
             UpdateNestedInPlace,
+            Context,
             HashCombine.CombineSequence(ExplicitProperties),
             HashCombine.CombineSequence(ExplicitConditions),
             HashCombine.CombineSequence(ExplicitConverters),
@@ -75,7 +79,7 @@ internal sealed record MappingDeclaration(
     // reset to empty - all are tied to the original source type, so a reverse mapping needs its
     // own [MapCondition]/[MapUsing]/[MapDefault]/[MapInclude]. Collection keys reset too: the
     // reverse destination property is whatever the original source collection matched by name
-    // or [MapProperty], which isn't known until resolution. MaxDepth and UpdateNestedInPlace
+    // or [MapProperty], which isn't known until resolution. MaxDepth, UpdateNestedInPlace and Context
     // carry over unchanged.
     // MethodHostSymbol is left unchanged (still the original declaring type) - inert either
     // way since the explicit collections below are wiped, but it's the closest thing to "where

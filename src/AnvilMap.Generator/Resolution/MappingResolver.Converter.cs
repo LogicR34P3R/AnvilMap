@@ -21,13 +21,14 @@ internal static partial class MappingResolver
         INamedTypeSymbol source,
         IPropertySymbol destinationProperty,
         string converterMethodName,
+        ITypeSymbol? context,
         Action<Diagnostic>? report)
     {
         var candidates = methodHost.GetMembers(converterMethodName)
             .OfType<IMethodSymbol>()
-            .Where(m => m.IsStatic &&
-                m.Parameters.Length == 1 &&
-                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source))
+            .Where(m => m.IsStatic && m.Parameters.Length >= 1 &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source) &&
+                (m.Parameters.Length == 1 || (m.Parameters.Length == 2 && AcceptsContext(compilation, context, m.Parameters[1].Type))))
             .ToArray();
 
         var match = candidates.FirstOrDefault(m =>

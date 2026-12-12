@@ -38,4 +38,8 @@ internal sealed record PropertyMappingModel(
     // Set only for Kind == Enumerable with a validated [MapCollectionKey].
     CollectionKeyModel? CollectionKey = null,
     // Set only for Kind == Nested, when the mapping opted into UpdateNestedInPlace.
-    bool UpdateNestedInPlace = false);
+    bool UpdateNestedInPlace = false,
+    // The nested/element mapping this property calls takes the context, so it's passed on.
+    bool PassContext = false,
+    bool ConverterAcceptsContext = false,
+    bool ConditionAcceptsContext = false);

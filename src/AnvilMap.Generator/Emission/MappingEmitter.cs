@@ -54,6 +54,9 @@ internal static partial class MappingEmitter
         // actual cycle instead of misreporting it as AM002.
         var mappingsWithOrphanedNestedReference = ReportOrphanedNestedMappings(validMappings, byPair, report);
 
+        var dispatchableMappings = ReportContextMappingsNotDispatchable(validMappings, report);
+        var dispatchableByPair = dispatchableMappings.ToDictionary(m => (m.Source.FullyQualifiedName, m.Destination.FullyQualifiedName));
+
         ReportIneffectiveMaxDepth(validMappings, report);
 
         // ToImmutableArray() lives on System.Collections.Immutable.ImmutableArray, an extension
@@ -112,7 +115,7 @@ internal static partial class MappingEmitter
 
                 foreach (var mapping in validMappings)
                 {
-                    EmitProjection(writer, mapping, byPair, mappingsWithOrphanedNestedReference, projectionFieldInitializers, destinationTypesUsingBind, report);
+                    EmitProjection(writer, mapping, byPair, mappingsWithOrphanedNestedReference, projectionFieldInitializers, destinationTypesUsingBind, capabilities.UseNullableReferenceTypes, report);
                 }
 
                 if (projectionFieldInitializers.Count > 0)
@@ -148,7 +151,7 @@ internal static partial class MappingEmitter
                     writer.WriteLine();
                 }
 
-                EmitGenericDispatcher(writer, validMappings, capabilities);
+                EmitGenericDispatcher(writer, dispatchableMappings, capabilities);
             }
 
             writer.WriteLine();
@@ -158,7 +161,7 @@ internal static partial class MappingEmitter
             // Still inside `namespace AnvilMap` - the interceptor class lives alongside
             // GeneratedMappings/AnvilMapService so InterceptorsNamespaces only ever needs to
             // list this one namespace, not a second one.
-            emittedInterceptors = EmitInterceptors(writer, interceptedCalls, capabilities, byPair);
+            emittedInterceptors = EmitInterceptors(writer, interceptedCalls, capabilities, dispatchableByPair);
         }
 
         // The InterceptsLocation polyfill must be a top-level type in exactly

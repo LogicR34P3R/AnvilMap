@@ -135,13 +135,13 @@ internal static partial class MappingEmitter
                     using (writer.Block())
                     {
                         writer.WriteLine($"existing.Remove(item.{key.SourceElementKey});");
-                        writer.WriteLine($"item.{toElement}(match);");
+                        writer.WriteLine($"item.{toElement}(match{ContextSuffix(property)});");
                     }
 
                     writer.WriteLine("else");
                     using (writer.Block())
                     {
-                        writer.WriteLine($"{destinationCollection}.Add(item.{toElement}());");
+                        writer.WriteLine($"{destinationCollection}.Add(item.{toElement}({ContextOnly(property)}));");
                     }
                 }
 
@@ -180,13 +180,13 @@ internal static partial class MappingEmitter
 
         using (writer.Indent())
         {
-            writer.WriteLine($"{destinationValue} = {sourceValue}.{toNested}();");
+            writer.WriteLine($"{destinationValue} = {sourceValue}.{toNested}({ContextOnly(property)});");
         }
 
         writer.WriteLine("else");
         using (writer.Indent())
         {
-            writer.WriteLine($"{sourceValue}.{toNested}({destinationValue});");
+            writer.WriteLine($"{sourceValue}.{toNested}({destinationValue}{ContextSuffix(property)});");
         }
     }
 }

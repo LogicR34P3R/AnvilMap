@@ -91,6 +91,10 @@ internal static class MappingDiscovery
                 .FirstOrDefault(x => x.Key == "UpdateNestedInPlace")
                 .Value.Value as bool? ?? false;
 
+            var contextType = mapAttribute.NamedArguments
+                .FirstOrDefault(x => x.Key == "Context")
+                .Value.Value as ITypeSymbol;
+
             var sourceSymbol = declaringSideIsSource ? declaringSymbol : otherSide;
             var destinationSymbol = declaringSideIsSource ? otherSide : declaringSymbol;
 
@@ -108,7 +112,9 @@ internal static class MappingDiscovery
                 maxDepth,
                 explicitIncludes,
                 explicitCollectionKeys,
-                updateNestedInPlace));
+                updateNestedInPlace,
+                contextType is null ? null : TypeModel.From(contextType),
+                contextType));
         }
 
         return result.ToImmutable();

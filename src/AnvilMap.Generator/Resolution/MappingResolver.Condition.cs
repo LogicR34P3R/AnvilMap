@@ -12,45 +12,54 @@ namespace AnvilMap.Generator;
 // [MapFrom]-declared one), in either the one-arg or two-arg accepted signature.
 internal static partial class MappingResolver
 {
-    // Prefers the two-arg (TSource, TDestination?) signature over one-arg when both exist, so
+    // Prefers the signature taking the most (TSource, TDestination?, TContext) arguments, so
     // a condition can inspect the destination's current state. The method itself is looked up
     // on methodHost, but its parameter types must still match source/destination exactly -
     // methodHost only decides *where* the method may be declared, not what it's shaped like.
     private static ConditionResolution ResolveCondition(
+        Compilation compilation,
         INamedTypeSymbol methodHost,
         INamedTypeSymbol source,
         INamedTypeSymbol destination,
         IPropertySymbol destinationProperty,
         IReadOnlyDictionary<string, string> explicitConditions,
+        ITypeSymbol? context,
         Action<Diagnostic>? report)
     {
         if (!explicitConditions.TryGetValue(destinationProperty.Name, out var conditionName))
         {
-            return new ConditionResolution(true, null, false);
+            return new ConditionResolution(true, null, false, false);
         }
 
         var candidates = methodHost.GetMembers(conditionName)
             .OfType<IMethodSymbol>()
-            .Where(m => m.IsStatic && m.ReturnType.SpecialType == SpecialType.System_Boolean)
+            .Where(m => m.IsStatic &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length >= 1 &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source))
             .ToArray();
 
-        var twoArg = candidates.FirstOrDefault(m =>
-            m.Parameters.Length == 2 &&
-            SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source) &&
-            SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, destination));
+        bool IsDestination(IParameterSymbol parameter) => SymbolEqualityComparer.Default.Equals(parameter.Type, destination);
+        bool IsContext(IParameterSymbol parameter) => AcceptsContext(compilation, context, parameter.Type);
 
-        if (twoArg is not null)
+        if (candidates.Any(m => m.Parameters.Length == 3 && IsDestination(m.Parameters[1]) && IsContext(m.Parameters[2])))
         {
-            return new ConditionResolution(true, conditionName, true);
+            return new ConditionResolution(true, conditionName, true, true);
         }
 
-        var oneArg = candidates.FirstOrDefault(m =>
-            m.Parameters.Length == 1 &&
-            SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source));
-
-        if (oneArg is not null)
+        if (candidates.Any(m => m.Parameters.Length == 2 && IsDestination(m.Parameters[1])))
         {
-            return new ConditionResolution(true, conditionName, false);
+            return new ConditionResolution(true, conditionName, true, false);
+        }
+
+        if (candidates.Any(m => m.Parameters.Length == 2 && IsContext(m.Parameters[1])))
+        {
+            return new ConditionResolution(true, conditionName, false, true);
+        }
+
+        if (candidates.Any(m => m.Parameters.Length == 1))
+        {
+            return new ConditionResolution(true, conditionName, false, false);
         }
 
         // Properties let AnvilMap.CodeFixes locate the method-host type (where the stub
@@ -68,12 +77,13 @@ internal static partial class MappingResolver
             conditionName,
             destination.ToDisplayString()));
 
-        return new ConditionResolution(false, null, false);
+        return new ConditionResolution(false, null, false, false);
     }
 
     // Success = false means AM004 was already reported; caller skips the property.
     private readonly record struct ConditionResolution(
         bool Success,
         string? MethodName,
-        bool AcceptsDestination);
+        bool AcceptsDestination,
+        bool AcceptsContext);
 }

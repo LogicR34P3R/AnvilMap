@@ -46,4 +46,17 @@ public sealed class MapToAttribute : Attribute
     /// AM032 diagnostic, for a nested mapping that has no two-argument overload of its own.
     /// </summary>
     public bool UpdateNestedInPlace { get; set; }
+
+    /// <summary>
+    /// A type passed into every generated mapping method as an extra <c>context</c> argument:
+    /// <c>To{Dest}(source, context)</c> and <c>To{Dest}(source, destination, context)</c> replace
+    /// the context-free overloads. <see cref="MapUsingAttribute"/> converters and
+    /// <see cref="MapConditionAttribute"/> conditions may take it as a trailing parameter, and it
+    /// is passed on to nested mappings that declare a compatible <see cref="Context"/> of their
+    /// own. Use it to give conversions state such as preloaded lookups or a repository, without
+    /// any runtime service resolution. A mapping with a context isn't reachable through the
+    /// generic dispatcher or <see cref="IMapper"/>, and a context-taking converter is left out of
+    /// SQL projections.
+    /// </summary>
+    public Type? Context { get; set; }
 }

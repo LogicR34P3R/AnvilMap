@@ -18,6 +18,14 @@ All notable changes to this project are documented here. Format based on
   The two-argument overload then maps each nested object onto the destination's existing instance
   instead of replacing it. New info diagnostic AM032 reports nested properties that still have to
   be replaced.
+- **Typed mapping context with `Context = typeof(T)`** on `[MapTo]`/`[MapFrom]`. The generated
+  methods become `To{Dest}(source, context)` and `To{Dest}(source, destination, context)`;
+  `[MapUsing]` converters may take `(TSource, TContext)` and `[MapCondition]` methods may take the
+  context as their last parameter, so converters can use runtime state and services passed in by
+  the caller. The context flows on to nested, element and `[MapInclude]` mappings that declare
+  one. New diagnostics: AM033 (Error, a called mapping needs a context the caller can't supply),
+  AM034 (Info, context converter left out of a projection) and AM035 (Info, context mappings
+  aren't covered by `GeneratedMappings.Map`/`IMapper`/interceptors).
 
 ### Fixed
 
@@ -26,6 +34,8 @@ All notable changes to this project are documented here. Format based on
   unconstructible destinations.
 - A mutable destination built through a matched constructor no longer makes the dispatcher and
   interceptors reference a two-argument overload that was never generated (CS1501).
+- A projection that left out a constructor argument (e.g. an enum converted to string, AM022)
+  crashed the generator with a `KeyNotFoundException`; the argument now gets its type's default.
 
 ## [1.1.0] - 2026-09-01
 

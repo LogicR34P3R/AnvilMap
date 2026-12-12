@@ -8,6 +8,7 @@ namespace AnvilMap.Generator;
 internal static partial class MappingResolver
 {
     private static IReadOnlyList<PolymorphicIncludeModel>? ResolveIncludes(
+        Compilation compilation,
         MappingGraph graph,
         MappingDeclaration declaration,
         Action<Diagnostic>? report)
@@ -61,7 +62,7 @@ internal static partial class MappingResolver
             if (!graph.TryGetMapping(
                     include.DerivedSourceSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
                     include.DerivedDestinationSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    out _))
+                    out var derivedDeclaration))
             {
                 report?.Invoke(Diagnostic.Create(
                     Diagnostics.MapIncludeMissingOwnMapping,
@@ -71,7 +72,12 @@ internal static partial class MappingResolver
                 continue;
             }
 
-            results.Add(new PolymorphicIncludeModel(include.DerivedSourceType, include.DerivedDestinationType));
+            if (!TryResolveContextPassing(compilation, declaration, derivedDeclaration, $"The [MapInclude] for '{include.DerivedSourceType.DisplayName}'", report, out var passContext))
+            {
+                continue;
+            }
+
+            results.Add(new PolymorphicIncludeModel(include.DerivedSourceType, include.DerivedDestinationType, passContext));
         }
 
         return results.Count > 0 ? results : null;

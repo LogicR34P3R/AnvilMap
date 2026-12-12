@@ -141,7 +141,7 @@ internal static partial class MappingResolver
                     ReportCollectionKeyNotApplicable(declaration, destinationProperty.Name, "it's computed by a [MapUsing] converter", report);
                 }
 
-                var converter = ResolveConverter(compilation, declaration.MethodHostSymbol, source, destinationProperty, explicitConverter.ConverterMethodName, report);
+                var converter = ResolveConverter(compilation, declaration.MethodHostSymbol, source, destinationProperty, explicitConverter.ConverterMethodName, declaration.ContextSymbol, report);
 
                 if (converter is null)
                 {
@@ -149,7 +149,7 @@ internal static partial class MappingResolver
                 }
 
                 // [MapCondition] can still gate a [MapUsing]-converted property; independent.
-                var converterCondition = ResolveCondition(declaration.MethodHostSymbol, source, destination, destinationProperty, explicitConditions, report);
+                var converterCondition = ResolveCondition(compilation, declaration.MethodHostSymbol, source, destination, destinationProperty, explicitConditions, declaration.ContextSymbol, report);
 
                 if (!converterCondition.Success)
                 {
@@ -176,7 +176,9 @@ internal static partial class MappingResolver
                     destinationProperty, PropertyMappingKind.Converted, destinationProperty.Type,
                     explicitDefaults, source, destination, report);
 
-                var inlinedProjectionTemplate = explicitConverter.InlineInProjection
+                var converterAcceptsContext = converter.Parameters.Length == 2;
+
+                var inlinedProjectionTemplate = explicitConverter.InlineInProjection && !converterAcceptsContext
                     ? TryInlineConverterForProjection(compilation, converter, destinationProperty, source, destination, report)
                     : null;
 
@@ -193,7 +195,9 @@ internal static partial class MappingResolver
                     ConverterMethodName: converter.Name,
                     DefaultValueLiteral: converterDefault,
                     MethodHostType: TypeModel.From(declaration.MethodHostSymbol),
-                    InlinedConverterProjectionTemplate: inlinedProjectionTemplate));
+                    InlinedConverterProjectionTemplate: inlinedProjectionTemplate,
+                    ConverterAcceptsContext: converterAcceptsContext,
+                    ConditionAcceptsContext: converterCondition.AcceptsContext));
 
                 continue;
             }
@@ -294,9 +298,17 @@ internal static partial class MappingResolver
                 continue;
             }
 
-            var condition = ResolveCondition(declaration.MethodHostSymbol, source, destination, destinationProperty, explicitConditions, report);
+            var condition = ResolveCondition(compilation, declaration.MethodHostSymbol, source, destination, destinationProperty, explicitConditions, declaration.ContextSymbol, report);
 
             if (!condition.Success)
+            {
+                continue;
+            }
+
+            var passContext = false;
+
+            if (FindCalledMapping(graph, resolution, sourceProperty.Type, destinationProperty.Type) is { } callee &&
+                !TryResolveContextPassing(compilation, declaration, callee, $"Property '{destinationProperty.Name}'", report, out passContext))
             {
                 continue;
             }
@@ -358,7 +370,9 @@ internal static partial class MappingResolver
                 EnumConversion: resolution.EnumConversion,
                 SourceCountAccessor: resolution.SourceCountAccessor,
                 CollectionKey: collectionKey,
-                UpdateNestedInPlace: updateNestedInPlace));
+                UpdateNestedInPlace: updateNestedInPlace,
+                PassContext: passContext,
+                ConditionAcceptsContext: condition.AcceptsContext));
         }
 
         foreach (var unknownKeyProperty in explicitCollectionKeys.Keys.Where(name => !visitedDestinationProperties.Contains(name)))
@@ -407,7 +421,7 @@ internal static partial class MappingResolver
             ? null
             : TryMatchConstructor(destination, properties);
 
-        var includes = ResolveIncludes(graph, declaration, report);
+        var includes = ResolveIncludes(compilation, graph, declaration, report);
 
         return new MappingModel(
             declaration.Source,
@@ -416,7 +430,8 @@ internal static partial class MappingResolver
             hasParameterlessConstructor,
             declaration.MaxDepth,
             constructorParameterProperties,
-            includes);
+            includes,
+            declaration.Context);
     }
 
     // Flags a destination property named by more than one instance of the same property-level
