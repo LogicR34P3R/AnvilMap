@@ -50,4 +50,6 @@ internal sealed record PropertyMappingModel(
     IReadOnlyList<string>? SkipNullSourcePaths = null,
     bool SkipNullConvertedValue = false,
     // Set only for Kind == Converted with [MapUsing(ProjectUsing = ...)] - called by the projection instead.
-    string? ProjectionConverterMethodName = null);
+    string? ProjectionConverterMethodName = null,
+    // Set only with [MapCondition(IncludeInProjection = true)] and an inlinable one-arg condition.
+    string? InlinedConditionProjectionTemplate = null);

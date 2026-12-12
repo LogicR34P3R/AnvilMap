@@ -40,4 +40,14 @@ public sealed class MapConditionAttribute : Attribute
     /// type, that decides whether <see cref="DestinationProperty"/> gets mapped.
     /// </summary>
     public string ConditionMethod { get; }
+
+    /// <summary>
+    /// Opt-in: keep the property in <c>.ProjectTo{Dest}()</c> as <c>condition ? value : fallback</c>
+    /// instead of leaving it out (AM005). The condition's body is inlined, so it must be the
+    /// <c>bool Method(TSource)</c> form with a single-expression body; otherwise AM037 explains why
+    /// and the property is left out as before. The fallback is the property's [MapDefault] value
+    /// when it has one, else <see langword="default"/> - which can differ from in-memory mapping,
+    /// where a false condition keeps the destination's own initial value. False by default.
+    /// </summary>
+    public bool IncludeInProjection { get; set; }
 }

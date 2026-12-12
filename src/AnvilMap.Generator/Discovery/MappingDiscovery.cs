@@ -172,7 +172,10 @@ internal static class MappingDiscovery
         var conditionMethod = attribute.ConstructorArguments[2].Value?.ToString();
 
         return !string.IsNullOrWhiteSpace(destinationProperty) && !string.IsNullOrWhiteSpace(conditionMethod)
-            ? new ExplicitConditionMapping(destinationProperty!, conditionMethod!)
+            ? new ExplicitConditionMapping(
+                destinationProperty!,
+                conditionMethod!,
+                attribute.NamedArguments.FirstOrDefault(x => x.Key == "IncludeInProjection").Value.Value as bool? ?? false)
             : null;
     }
 

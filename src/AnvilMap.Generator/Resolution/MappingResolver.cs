@@ -198,7 +198,8 @@ internal static partial class MappingResolver
                     ConverterAcceptsContext: converterAcceptsContext,
                     ConditionAcceptsContext: converterCondition.AcceptsContext,
                     SkipNullConvertedValue: ResolveSkipNullConvertedValue(declaration, destinationProperty, converter, converterDefault, report),
-                    ProjectionConverterMethodName: projectionConverter?.Name));
+                    ProjectionConverterMethodName: projectionConverter?.Name,
+                    InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, converterCondition, destinationProperty, source, destination, report)));
 
                 continue;
             }
@@ -377,7 +378,8 @@ internal static partial class MappingResolver
                 UpdateNestedInPlace: updateNestedInPlace,
                 PassContext: passContext,
                 ConditionAcceptsContext: condition.AcceptsContext,
-                SkipNullSourcePaths: ResolveSkipNullSourcePaths(declaration, destinationProperty, sourcePath ?? new[] { sourceProperty }, propertyDefault, report)));
+                SkipNullSourcePaths: ResolveSkipNullSourcePaths(declaration, destinationProperty, sourcePath ?? new[] { sourceProperty }, propertyDefault, report),
+                InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, condition, destinationProperty, source, destination, report)));
         }
 
         foreach (var unknownKeyProperty in explicitCollectionKeys.Keys.Where(name => !visitedDestinationProperties.Contains(name)))

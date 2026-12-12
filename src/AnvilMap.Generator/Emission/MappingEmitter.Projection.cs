@@ -112,9 +112,9 @@ internal static partial class MappingEmitter
 
         foreach (var property in mapping.Properties)
         {
-            // [MapCondition]'s method can't appear in an Expression tree, so the property is
-            // dropped from the initializer entirely (AM005) - the column is never selected.
-            if (property.ConditionMethodName is not null)
+            // A [MapCondition] method can't be called in an expression tree; unless its body was
+            // inlined (IncludeInProjection), the property is dropped (AM005) and never selected.
+            if (property is { ConditionMethodName: not null, InlinedConditionProjectionTemplate: null })
             {
                 report?.Invoke(Diagnostic.Create(
                     Diagnostics.ConditionalPropertyExcludedFromProjection,
@@ -199,6 +199,15 @@ internal static partial class MappingEmitter
             if (property.DefaultValueLiteral is not null)
             {
                 valueExpr = $"{valueExpr} ?? {property.DefaultValueLiteral}";
+            }
+
+            // A false condition falls back to the [MapDefault] value, else default(T).
+            if (property.InlinedConditionProjectionTemplate is { } conditionTemplate)
+            {
+                var condition = conditionTemplate.Replace(MappingResolver.InlineConverterSourcePlaceholder, $"({sourceExpr})");
+                var fallback = property.DefaultValueLiteral
+                    ?? $"default({property.DestinationType.FullyQualifiedName}){(useNullableReferenceTypes ? "!" : "")}";
+                valueExpr = $"({condition}) ? {valueExpr} : {fallback}";
             }
 
             if (constructorSet is not null && constructorSet.Contains(property.DestinationPropertyName))

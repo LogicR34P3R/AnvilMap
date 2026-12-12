@@ -295,6 +295,14 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor MapConditionProjectionNotEligible = new(
+        id: "AM037",
+        title: "[MapCondition] IncludeInProjection couldn't be applied",
+        messageFormat: "The [MapCondition] for destination property '{0}' on '{1}' sets IncludeInProjection = true, but its method '{2}' can't be projected: {3}. The property is left out of the SQL projection instead (AM005).",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor DefaultOverridesSkipNull = new(
         id: "AM036",
         title: "[MapDefault] takes precedence over SkipNullSourceValues",

@@ -120,3 +120,23 @@ public class GarageDto
     public int Id { get; set; }
     public List<VehicleDto> Vehicles { get; set; } = new();
 }
+
+[MapTo(typeof(ArticleDto))]
+[MapCondition(typeof(ArticleDto), nameof(ArticleDto.Body), nameof(IsPublished), IncludeInProjection = true)]
+[MapCondition(typeof(ArticleDto), nameof(ArticleDto.Summary), nameof(IsPublished), IncludeInProjection = true)]
+[MapDefault(typeof(ArticleDto), nameof(ArticleDto.Summary), "(draft)")]
+public class Article
+{
+    public int Id { get; set; }
+    public string Body { get; set; } = "";
+    public string? Summary { get; set; }
+    public bool Published { get; set; }
+
+    public static bool IsPublished(Article source) => source.Published && source.Body != "";
+}
+
+public class ArticleDto
+{
+    public string? Body { get; set; }
+    public string Summary { get; set; } = "";
+}

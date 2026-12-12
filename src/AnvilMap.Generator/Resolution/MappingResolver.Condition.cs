@@ -22,14 +22,16 @@ internal static partial class MappingResolver
         INamedTypeSymbol source,
         INamedTypeSymbol destination,
         IPropertySymbol destinationProperty,
-        IReadOnlyDictionary<string, string> explicitConditions,
+        IReadOnlyDictionary<string, ExplicitConditionMapping> explicitConditions,
         ITypeSymbol? context,
         Action<Diagnostic>? report)
     {
-        if (!explicitConditions.TryGetValue(destinationProperty.Name, out var conditionName))
+        if (!explicitConditions.TryGetValue(destinationProperty.Name, out var explicitCondition))
         {
             return new ConditionResolution(true, null, false, false);
         }
+
+        var conditionName = explicitCondition.ConditionMethodName;
 
         var candidates = methodHost.GetMembers(conditionName)
             .OfType<IMethodSymbol>()
@@ -42,24 +44,18 @@ internal static partial class MappingResolver
         bool IsDestination(IParameterSymbol parameter) => SymbolEqualityComparer.Default.Equals(parameter.Type, destination);
         bool IsContext(IParameterSymbol parameter) => AcceptsContext(compilation, context, parameter.Type);
 
-        if (candidates.Any(m => m.Parameters.Length == 3 && IsDestination(m.Parameters[1]) && IsContext(m.Parameters[2])))
-        {
-            return new ConditionResolution(true, conditionName, true, true);
-        }
+        var chosen =
+            candidates.FirstOrDefault(m => m.Parameters.Length == 3 && IsDestination(m.Parameters[1]) && IsContext(m.Parameters[2])) ??
+            candidates.FirstOrDefault(m => m.Parameters.Length == 2 && IsDestination(m.Parameters[1])) ??
+            candidates.FirstOrDefault(m => m.Parameters.Length == 2 && IsContext(m.Parameters[1])) ??
+            candidates.FirstOrDefault(m => m.Parameters.Length == 1);
 
-        if (candidates.Any(m => m.Parameters.Length == 2 && IsDestination(m.Parameters[1])))
+        if (chosen is not null)
         {
-            return new ConditionResolution(true, conditionName, true, false);
-        }
+            var acceptsDestination = chosen.Parameters.Length >= 2 && IsDestination(chosen.Parameters[1]);
+            var acceptsContext = chosen.Parameters.Length == 3 || (chosen.Parameters.Length == 2 && !acceptsDestination);
 
-        if (candidates.Any(m => m.Parameters.Length == 2 && IsContext(m.Parameters[1])))
-        {
-            return new ConditionResolution(true, conditionName, false, true);
-        }
-
-        if (candidates.Any(m => m.Parameters.Length == 1))
-        {
-            return new ConditionResolution(true, conditionName, false, false);
+            return new ConditionResolution(true, conditionName, acceptsDestination, acceptsContext, chosen, explicitCondition.IncludeInProjection);
         }
 
         // Properties let AnvilMap.CodeFixes locate the method-host type (where the stub
@@ -85,5 +81,7 @@ internal static partial class MappingResolver
         bool Success,
         string? MethodName,
         bool AcceptsDestination,
-        bool AcceptsContext);
+        bool AcceptsContext,
+        IMethodSymbol? Method = null,
+        bool IncludeInProjection = false);
 }

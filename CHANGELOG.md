@@ -48,6 +48,10 @@ All notable changes to this project are documented here. Format based on
   projection. Verified against SQLite for TPH and TPT hierarchies in a new
   `AnvilMap.ProjectionTranslationTests` project. AM028 now only reports a polymorphic projection
   that can't be built because a derived mapping can't be projected.
+- **Conditions in projections with `[MapCondition(..., IncludeInProjection = true)]`.** The
+  condition's body is inlined and the property projects as `(condition) ? value : fallback` (a SQL
+  `CASE`), falling back to the `[MapDefault]` value or `default`. New warning AM037 reports
+  conditions that can't be projected (they take the destination or context, or can't be inlined).
 
 ### Fixed
 

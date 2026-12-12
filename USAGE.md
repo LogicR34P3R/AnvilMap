@@ -242,8 +242,25 @@ public sealed class Post
 
 The condition method can optionally also accept the destination (`static bool
 Method(TSource, TDestination?)`), e.g. to only overwrite a value that isn't already set. Honored
-by the imperative mapper and `IMapper`; **not** honored by `.ProjectTo{Dest}()` — a method call
-can't be translated to SQL, so a conditioned property is left out of the projection entirely.
+by the imperative mapper and `IMapper`. By default a conditioned property is left out of
+`.ProjectTo{Dest}()` entirely (`AM005`), since a method call can't be translated to SQL.
+
+Set `IncludeInProjection = true` to keep it in the projection instead. The condition's body is
+inlined, so the projection reads `(condition) ? value : fallback`, which translates to a SQL
+`CASE`:
+
+```csharp
+[MapCondition(typeof(PostDto), nameof(PostDto.Body), nameof(ShouldMapBody), IncludeInProjection = true)]
+// projects as: Body = (!(source).IsDraft) ? source.Body : default(string)
+```
+
+- Only the `bool Method(TSource)` form with a single-expression body can be inlined, under the
+  same rules as `InlineInProjection` below. A condition that takes the destination or the mapping
+  context, or that can't be inlined, reports `AM037` and is left out as before (`AM005`).
+- The fallback when the condition is false is the property's `[MapDefault]` value if it has one,
+  otherwise `default`. In-memory mapping instead leaves the destination's own value alone, so a
+  property with an initializer (`= "";`) maps to `""` but projects to `null` unless you give it a
+  matching `[MapDefault]`.
 
 **Enum conversions are automatic** — no `[MapUsing]` needed for an `enum` source property
 mapped to its own underlying integral type (`Status` → `int`, via a cast) or to `string` (via
@@ -925,7 +942,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM002 | Info | The SQL projection was skipped because the mapping graph is cyclic; the imperative method is still generated. |
 | AM003 | Error | Incompatible property types — no implicit conversion and no nested mapping declared. |
 | AM004 | Error | `[MapCondition]` references a method that doesn't exist or has the wrong signature. |
-| AM005 | Info | A `[MapCondition]`-gated property was left out of the SQL projection (still honored by the imperative mapper). |
+| AM005 | Info | A `[MapCondition]`-gated property was left out of the SQL projection (still honored by the imperative mapper); set `IncludeInProjection` to keep it. |
 | AM006 | Warning | The destination has no usable constructor (no parameterless constructor, and no constructor whose parameters all resolve to already-mapped, unconditioned properties) — the mapping was skipped entirely. |
 | AM007 | Warning | `[MapCondition]` on an `init`-only destination property isn't supported — the property was left out. |
 | AM008 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because the destination has `init`-only properties or is built through a constructor (e.g. a positional record). |
@@ -957,6 +974,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM034 | Info | A property is left out of the `ProjectTo{Dest}` projection because its `[MapUsing]` converter takes the mapping context and has no `ProjectUsing` method. |
 | AM035 | Info | A mapping with a `Context` isn't reachable through `GeneratedMappings.Map`, `IMapper` or interceptors; call `To{Dest}(source, context)` directly. |
 | AM036 | Info | A property on a `SkipNullSourceValues` mapping has a `[MapDefault]`, so a null source value is replaced by the default instead of being skipped. |
+| AM037 | Warning | A `[MapCondition]` sets `IncludeInProjection`, but its method takes the destination or the mapping context, or its body can't be inlined — the property is left out of the projection (`AM005`). |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.

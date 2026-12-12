@@ -9,7 +9,7 @@ internal static partial class MappingResolver
     private sealed class ExplicitConfiguration
     {
         public Dictionary<string, string> Properties { get; } = new();
-        public Dictionary<string, string> Conditions { get; } = new();
+        public Dictionary<string, ExplicitConditionMapping> Conditions { get; } = new();
         public Dictionary<string, ExplicitConverterMapping> Converters { get; } = new();
         public Dictionary<string, string> Defaults { get; } = new();
         public Dictionary<string, ExplicitCollectionKeyMapping> CollectionKeys { get; } = new();
@@ -50,7 +50,7 @@ internal static partial class MappingResolver
 
         foreach (var condition in declaration.ExplicitConditions)
         {
-            configuration.Conditions[condition.DestinationProperty] = condition.ConditionMethodName;
+            configuration.Conditions[condition.DestinationProperty] = condition;
         }
 
         foreach (var converter in declaration.ExplicitConverters)
