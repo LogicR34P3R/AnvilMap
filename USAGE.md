@@ -225,6 +225,10 @@ into that destination — a typo, or stale after a rename — is reported as AM0
 silently doing nothing; and an unscoped `[MapIgnore]` alongside a scoped one, or the same source
 type named twice, is reported as AM016 (a tidiness nag, not a bug).
 
+When the destination type can't carry attributes, `[MapIgnoreProperty(typeof(UserDto),
+nameof(UserDto.ComputedOnly))]` on the declaring type does the same for that one mapping (see
+[Configuration classes](#configuration-classes)).
+
 **Gate a property on a runtime condition** (`[MapCondition]`) — a `static bool` method on the
 source type decides whether the property gets assigned:
 
@@ -381,6 +385,56 @@ public sealed class UserDto
 
 This only fires when there's no explicit `[MapProperty]` override and the match is unambiguous —
 see the Diagnostics table below for what happens when it isn't.
+
+## Configuration classes
+
+`[MapTo]` and `[MapFrom]` both need one of the two mapped types to carry the declaration. When
+neither should (they live in projects that mustn't reference each other, they're generated, or
+you'd rather keep a feature's mappings together), declare the mapping on a separate class with
+`[MapBetween(typeof(Source), typeof(Destination))]`:
+
+```csharp
+[MapBetween(typeof(Dialplan), typeof(DialplanDto))]
+[MapProperty(typeof(DialplanDto), nameof(Dialplan.Name), nameof(DialplanDto.Label))]
+[MapUsing(typeof(DialplanDto), nameof(DialplanDto.Owner), nameof(ResolveOwner))]
+[MapIgnoreProperty(typeof(DialplanDto), nameof(DialplanDto.AuditTrail))]
+internal static class DialplanMap
+{
+    internal static string ResolveOwner(Dialplan source) => $"owner-{source.OwnerId}";
+}
+```
+
+This generates exactly what `[MapTo(typeof(DialplanDto))]` on `Dialplan` would:
+`dialplan.ToDialplanDto()`, `ProjectToDialplanDto()`, and the dispatcher and `IMapper` entries,
+all still on `GeneratedMappings`. Call sites don't depend on where a mapping was declared.
+
+- **One mapping pair per class.** Every companion attribute (`[MapProperty]`, `[MapUsing]`,
+  `[MapCondition]`, `[MapDefault]`, `[MapInclude]`, `[MapCollectionKey]`) names the destination
+  type as its first argument, as it would next to `[MapTo]`. `GenerateReverse`, `MaxDepth`,
+  `UpdateNestedInPlace`, `SkipNullSourceValues` and `Context` work as on `[MapTo]`.
+- **Group by feature with nesting.** Put several pair classes inside an ordinary static class;
+  the generator finds nested ones the same as top-level ones:
+
+  ```csharp
+  public static class DialplanMappings
+  {
+      [MapBetween(typeof(Address), typeof(AddressDto))]
+      internal static class AddressMap { }
+
+      [MapBetween(typeof(Dialplan), typeof(DialplanDto))]
+      internal static class DialplanMap { /* converters */ }
+  }
+  ```
+
+- **Converter and condition methods are looked up on the configuration class**, and the
+  generated code calls them from `GeneratedMappings`, so they (and every class containing them)
+  must be `internal` or `public`. A `private` one is reported as `AM038` and the property is
+  skipped. The same rule applies to methods on a `[MapTo]`/`[MapFrom]` type.
+- **`[MapIgnoreProperty(typeof(Dest), nameof(Dest.Prop))]`** replaces `[MapIgnore]`, which has
+  to sit on the destination property itself. It also works next to `[MapTo]`/`[MapFrom]`. A name
+  the destination doesn't have is reported as `AM039`, and the same name twice as `AM017`.
+- Declaring the same pair with `[MapBetween]` and with `[MapTo]`/`[MapFrom]` is a duplicate
+  declaration (`AM011`), as for any other two declarations of one pair.
 
 ## Nested objects and collections
 
@@ -975,6 +1029,8 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM035 | Info | A mapping with a `Context` isn't reachable through `GeneratedMappings.Map`, `IMapper` or interceptors; call `To{Dest}(source, context)` directly. |
 | AM036 | Info | A property on a `SkipNullSourceValues` mapping has a `[MapDefault]`, so a null source value is replaced by the default instead of being skipped. |
 | AM037 | Warning | A `[MapCondition]` sets `IncludeInProjection`, but its method takes the destination or the mapping context, or its body can't be inlined — the property is left out of the projection (`AM005`). |
+| AM038 | Error | A `[MapUsing]` or `[MapCondition]` method, or a type containing it, is `private` or `protected`, so generated code can't call it — the property is skipped. Make it `internal` or `public`. |
+| AM039 | Warning | A `[MapIgnoreProperty]` names a property the destination doesn't have. |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.

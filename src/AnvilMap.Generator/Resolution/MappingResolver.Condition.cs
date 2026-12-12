@@ -50,6 +50,11 @@ internal static partial class MappingResolver
             candidates.FirstOrDefault(m => m.Parameters.Length == 2 && IsContext(m.Parameters[1])) ??
             candidates.FirstOrDefault(m => m.Parameters.Length == 1);
 
+        if (chosen is not null && ReportIfInaccessible(chosen, destinationProperty, source, report))
+        {
+            return new ConditionResolution(false, null, false, false);
+        }
+
         if (chosen is not null)
         {
             var acceptsDestination = chosen.Parameters.Length >= 2 && IsDestination(chosen.Parameters[1]);
@@ -76,7 +81,7 @@ internal static partial class MappingResolver
         return new ConditionResolution(false, null, false, false);
     }
 
-    // Success = false means AM004 was already reported; caller skips the property.
+    // Success = false means AM004 or AM038 was already reported; caller skips the property.
     private readonly record struct ConditionResolution(
         bool Success,
         string? MethodName,

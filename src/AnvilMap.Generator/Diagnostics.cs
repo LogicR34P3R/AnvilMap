@@ -303,6 +303,22 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor MethodNotAccessibleFromGeneratedCode = new(
+        id: "AM038",
+        title: "Converter or condition method isn't accessible from generated code",
+        messageFormat: "'{0}', used for destination property '{1}' on '{2}' -> '{3}', can't be called from the generated mapping code because it or a type containing it is private or protected. Make it internal or public. The property was skipped.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MapIgnorePropertyNotFound = new(
+        id: "AM039",
+        title: "[MapIgnoreProperty] names a property that doesn't exist",
+        messageFormat: "The [MapIgnoreProperty] for '{0}' on '{1}' -> '{2}' has no effect: '{2}' has no settable property with that name",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor DefaultOverridesSkipNull = new(
         id: "AM036",
         title: "[MapDefault] takes precedence over SkipNullSourceValues",

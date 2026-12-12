@@ -52,9 +52,18 @@ All notable changes to this project are documented here. Format based on
   condition's body is inlined and the property projects as `(condition) ? value : fallback` (a SQL
   `CASE`), falling back to the `[MapDefault]` value or `default`. New warning AM037 reports
   conditions that can't be projected (they take the destination or context, or can't be inlined).
+- **Configuration classes with `[MapBetween(typeof(Source), typeof(Destination))]`.** One mapping
+  pair per class, for types that can't carry mapping attributes themselves. Companion attributes
+  and converter/condition methods live on the class, and the generated methods stay on
+  `GeneratedMappings`. New `[MapIgnoreProperty(typeof(Dest), nameof(Dest.Prop))]` ignores a
+  destination property from the declaring type (it also works next to `[MapTo]`/`[MapFrom]`), with
+  warning AM039 for a name the destination doesn't have.
 
 ### Fixed
 
+- A `private` or `protected` `[MapUsing]`/`[MapCondition]` method (or one on a private nested
+  type) produced generated code that didn't compile. It's now reported as error AM038 and the
+  property is skipped.
 - A destination with no usable constructor and no init-only property was emitted as
   `new Dest()` and failed to compile (CS7036); it's now skipped with AM006 like other
   unconstructible destinations.

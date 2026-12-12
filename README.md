@@ -99,11 +99,12 @@ The rest of this page is a short tour of what else is available, each pointing a
 
 ## Mapping declaration
 
-The mapping configuration lives on the mapping declaration — either the source type (`[MapTo]`)
-or the destination type (`[MapFrom]`) — never on either DTO/entity property. For each declared
-mapping, the generator emits an imperative `To{Dest}()` method, an EF Core-translatable SQL
-projection, and entries in the generic `Map<T>`/`IMapper` dispatcher; see USAGE.md's
-**[What gets generated](USAGE.md#what-gets-generated)** table for the exact list.
+The mapping configuration lives on the mapping declaration — the source type (`[MapTo]`), the
+destination type (`[MapFrom]`) or a configuration class (`[MapBetween]`) — never on either
+DTO/entity property. For each declared mapping, the generator emits an imperative `To{Dest}()`
+method, an EF Core-translatable SQL projection, and entries in the generic `Map<T>`/`IMapper`
+dispatcher; see USAGE.md's **[What gets generated](USAGE.md#what-gets-generated)** table for the
+exact list.
 
 ### Declaring from the destination side
 
@@ -113,6 +114,15 @@ side. Every companion attribute (`[MapProperty]`, `[MapCondition]`, `[MapUsing]`
 `[MapInclude]`) can move there too, with its `Type` argument flipping to name the source instead.
 See USAGE.md's **[Customizing a mapping](USAGE.md#customizing-a-mapping)** for exactly how that
 works.
+
+### Declaring on a configuration class
+
+When neither type should carry attributes (they live in projects that mustn't reference each
+other, they're generated, or you'd rather keep mappings together by feature), put
+`[MapBetween(typeof(Source), typeof(Dest))]` on a separate class. Companion attributes go there
+too, along with `[MapIgnoreProperty]` in place of `[MapIgnore]`. The generated methods are the
+same as for `[MapTo]`. See USAGE.md's
+**[Configuration classes](USAGE.md#configuration-classes)**.
 
 ### Reverse mappings
 

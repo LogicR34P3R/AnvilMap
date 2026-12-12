@@ -29,6 +29,7 @@ internal static partial class MappingResolver
         ReportDuplicates(declaration.ExplicitConverters.GroupBy(x => x.DestinationProperty).ToArray(), "[MapUsing]", declaration.MethodHostSymbol, destination, report);
         ReportDuplicates(declaration.ExplicitDefaults.GroupBy(x => x.DestinationProperty).ToArray(), "[MapDefault]", declaration.MethodHostSymbol, destination, report);
         ReportDuplicates((declaration.ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>()).GroupBy(x => x.DestinationProperty).ToArray(), "[MapCollectionKey]", declaration.MethodHostSymbol, destination, report);
+        ReportDuplicates((declaration.ExplicitIgnores ?? Array.Empty<string>()).GroupBy(x => x).ToArray(), "[MapIgnoreProperty]", declaration.MethodHostSymbol, destination, report);
 
         var configuration = BuildExplicitConfiguration(graph, declaration);
         var explicitMappings = configuration.Properties;
@@ -69,7 +70,8 @@ internal static partial class MappingResolver
             // scopes the exclusion to mappings whose source is that exact type, so the same
             // property can be ignored for one source and still mapped normally for another
             // (repeat the attribute once per source to ignore).
-            if (mapIgnoreAttributes.Any(a =>
+            if (configuration.Ignores.ContainsKey(destinationProperty.Name) ||
+                mapIgnoreAttributes.Any(a =>
                 a.ConstructorArguments.Length == 0 ||
                 (a.ConstructorArguments[0].Value is INamedTypeSymbol ignoredSource &&
                     (SymbolEqualityComparer.Default.Equals(ignoredSource, source) || configuration.IgnoresForInheritedSource(destinationProperty.Name, ignoredSource)))))
@@ -389,6 +391,16 @@ internal static partial class MappingResolver
                 unknownKeyProperty,
                 $"'{destination.ToDisplayString()}' has no settable property with that name (get-only collection properties aren't mapped)",
                 report);
+        }
+
+        foreach (var unknownIgnore in (declaration.ExplicitIgnores ?? Array.Empty<string>()).Distinct().Where(name => !visitedDestinationProperties.Contains(name)))
+        {
+            report?.Invoke(Diagnostic.Create(
+                Diagnostics.MapIgnorePropertyNotFound,
+                declaration.MethodHostSymbol.Locations.FirstOrDefault() ?? Location.None,
+                unknownIgnore,
+                declaration.Source.DisplayName,
+                declaration.Destination.DisplayName));
         }
 
         // A 'required' destination property that never made it into `properties` above (for

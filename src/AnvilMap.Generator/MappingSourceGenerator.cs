@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace AnvilMap.Generator;
 
 /// <summary>
-/// Incremental generator entry point: finds every <c>[MapTo]</c>- or <c>[MapFrom]</c>-decorated
+/// Incremental generator entry point: finds every <c>[MapTo]</c>-, <c>[MapFrom]</c>- or <c>[MapBetween]</c>-decorated
 /// type across the compilation, resolves each declared mapping's properties via <see cref="MappingResolver"/>
 /// (nested/enumerable/converted/conditional matching, diagnostics for anything unmappable),
 /// and emits the result as a single <c>GeneratedMappings.g.cs</c> file via
@@ -24,11 +24,11 @@ public sealed class MappingSourceGenerator : IIncrementalGenerator
     {
         // Stage 1 - discovery: ForAttributeWithMetadataName syntactically pre-filters before
         // binding symbols. Each match yields zero or more MappingDeclaration values (one per
-        // [MapTo]/[MapFrom] - see MappingDiscovery), which SelectMany flattens. Two separate
-        // pipelines - [MapTo] on the source type, [MapFrom] on the destination type - merged
-        // into one declarations stream before Collect(); MappingDiscovery normalizes both into
-        // the same MappingDeclaration shape, so nothing downstream needs to know which
-        // attribute originally declared a given mapping.
+        // [MapTo]/[MapFrom]/[MapBetween] - see MappingDiscovery), which SelectMany flattens. Three
+        // pipelines - [MapTo] on the source type, [MapFrom] on the destination type, [MapBetween] on
+        // a configuration class - merged into one declarations stream before Collect();
+        // MappingDiscovery normalizes all three into the same MappingDeclaration shape, so nothing
+        // downstream needs to know which attribute originally declared a given mapping.
         var mapToDeclarations = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 GeneratorConstants.MapToAttribute,
@@ -43,12 +43,20 @@ public sealed class MappingSourceGenerator : IIncrementalGenerator
                 transform: static (ctx, _) => MappingDiscovery.DiscoverFrom(ctx))
             .SelectMany(static (declarations, _) => declarations);
 
+        var mapBetweenDeclarations = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                GeneratorConstants.MapBetweenAttribute,
+                predicate: static (node, _) => node is ClassDeclarationSyntax,
+                transform: static (ctx, _) => MappingDiscovery.DiscoverBetween(ctx))
+            .SelectMany(static (declarations, _) => declarations);
+
         var declarations = mapToDeclarations.Collect()
             .Combine(mapFromDeclarations.Collect())
+            .Combine(mapBetweenDeclarations.Collect())
             .Select(static (pair, _) =>
             {
-                var (mapTo, mapFrom) = pair;
-                return mapTo.AddRange(mapFrom);
+                var ((mapTo, mapFrom), mapBetween) = pair;
+                return mapTo.AddRange(mapFrom).AddRange(mapBetween);
             });
 
         // Call-site discovery for interceptor-based direct dispatch: finds syntactically-visible

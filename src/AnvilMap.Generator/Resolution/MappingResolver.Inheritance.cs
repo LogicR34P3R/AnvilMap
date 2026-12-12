@@ -13,6 +13,7 @@ internal static partial class MappingResolver
         public Dictionary<string, ExplicitConverterMapping> Converters { get; } = new();
         public Dictionary<string, string> Defaults { get; } = new();
         public Dictionary<string, ExplicitCollectionKeyMapping> CollectionKeys { get; } = new();
+        public Dictionary<string, string> Ignores { get; } = new();
 
         // Destination property -> the base declaration whose attributes configure it; its method
         // host and types are what converter/condition methods are looked up against.
@@ -28,6 +29,7 @@ internal static partial class MappingResolver
                 .Concat(Converters.Keys)
                 .Concat(Defaults.Keys)
                 .Concat(CollectionKeys.Keys)
+                .Concat(Ignores.Keys)
                 .Distinct();
 
         public MappingDeclaration OwnerOf(string destinationProperty, MappingDeclaration declaration)
@@ -68,6 +70,11 @@ internal static partial class MappingResolver
             configuration.CollectionKeys[key.DestinationProperty] = key;
         }
 
+        foreach (var ignored in declaration.ExplicitIgnores ?? System.Array.Empty<string>())
+        {
+            configuration.Ignores[ignored] = ignored;
+        }
+
         configuration.OwnProperties.UnionWith(configuration.ConfiguredProperties);
 
         foreach (var baseDeclaration in FindInheritedBases(graph, declaration))
@@ -82,6 +89,7 @@ internal static partial class MappingResolver
                 CopyEntry(inherited.Converters, configuration.Converters, name);
                 CopyEntry(inherited.Defaults, configuration.Defaults, name);
                 CopyEntry(inherited.CollectionKeys, configuration.CollectionKeys, name);
+                CopyEntry(inherited.Ignores, configuration.Ignores, name);
                 configuration.InheritedFrom[name] = inherited.OwnerOf(name, baseDeclaration);
             }
 

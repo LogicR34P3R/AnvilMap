@@ -18,13 +18,24 @@ internal static class MappingDiscovery
     // and any named condition/converter method are looked up (MethodHostSymbol) - only which
     // side is Source vs Destination in the resulting declaration differs.
     public static ImmutableArray<MappingDeclaration> Discover(GeneratorAttributeSyntaxContext context)
-        => DiscoverCore(context, GeneratorConstants.MapToAttribute, declaringSideIsSource: true);
+        => DiscoverCore(context, GeneratorConstants.MapToAttribute, DeclaringSide.Source);
 
     public static ImmutableArray<MappingDeclaration> DiscoverFrom(GeneratorAttributeSyntaxContext context)
-        => DiscoverCore(context, GeneratorConstants.MapFromAttribute, declaringSideIsSource: false);
+        => DiscoverCore(context, GeneratorConstants.MapFromAttribute, DeclaringSide.Destination);
+
+    // [MapBetween] names both sides; the decorated class is only the method host.
+    public static ImmutableArray<MappingDeclaration> DiscoverBetween(GeneratorAttributeSyntaxContext context)
+        => DiscoverCore(context, GeneratorConstants.MapBetweenAttribute, DeclaringSide.Neither);
+
+    private enum DeclaringSide
+    {
+        Source,
+        Destination,
+        Neither,
+    }
 
     private static ImmutableArray<MappingDeclaration> DiscoverCore(
-        GeneratorAttributeSyntaxContext context, string mapAttributeName, bool declaringSideIsSource)
+        GeneratorAttributeSyntaxContext context, string mapAttributeName, DeclaringSide declaringSide)
     {
         if (context.TargetSymbol is not INamedTypeSymbol declaringSymbol)
         {
@@ -55,6 +66,10 @@ internal static class MappingDiscovery
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapCollectionKeyAttribute)
             .ToArray();
 
+        var mapIgnorePropertyAttributes = declaringSymbol.GetAttributes()
+            .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIgnorePropertyAttribute)
+            .ToArray();
+
         var mapIncludeAttributes = declaringSymbol.GetAttributes()
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIncludeAttribute)
             .ToArray();
@@ -66,11 +81,15 @@ internal static class MappingDiscovery
         // wholesale.
         foreach (var mapAttribute in mapAttributes)
         {
-            if (mapAttribute.ConstructorArguments.Length != 1 ||
-                mapAttribute.ConstructorArguments[0].Value is not INamedTypeSymbol otherSide)
+            if (!TryGetPair(mapAttribute, declaringSymbol, declaringSide, out var sourceSymbol, out var destinationSymbol))
             {
                 continue;
             }
+
+            // Companion attributes name the destination, except alongside [MapFrom], where
+            // they name the source (the side the attribute's own argument names).
+            var otherSide = declaringSide == DeclaringSide.Destination ? sourceSymbol : destinationSymbol;
+
 
             var explicitProperties = ExtractMatching(mapPropertyAttributes, otherSide, TryCreatePropertyMapping);
             var explicitConditions = ExtractMatching(mapConditionAttributes, otherSide, TryCreateConditionMapping);
@@ -78,6 +97,7 @@ internal static class MappingDiscovery
             var explicitDefaults = ExtractMatching(mapDefaultAttributes, otherSide, TryCreateDefaultMapping);
             var explicitIncludes = ExtractMatching(mapIncludeAttributes, otherSide, TryCreateIncludeMapping);
             var explicitCollectionKeys = ExtractMatching(mapCollectionKeyAttributes, otherSide, TryCreateCollectionKeyMapping, argumentCount: 4);
+            var explicitIgnores = ExtractMatching(mapIgnorePropertyAttributes, otherSide, a => a.ConstructorArguments[1].Value as string, argumentCount: 2);
 
             var generateReverse = mapAttribute.NamedArguments
                 .FirstOrDefault(x => x.Key == "GenerateReverse")
@@ -99,8 +119,6 @@ internal static class MappingDiscovery
                 .FirstOrDefault(x => x.Key == "Context")
                 .Value.Value as ITypeSymbol;
 
-            var sourceSymbol = declaringSideIsSource ? declaringSymbol : otherSide;
-            var destinationSymbol = declaringSideIsSource ? otherSide : declaringSymbol;
 
             result.Add(new MappingDeclaration(
                 TypeModel.From(sourceSymbol),
@@ -119,10 +137,43 @@ internal static class MappingDiscovery
                 updateNestedInPlace,
                 contextType is null ? null : TypeModel.From(contextType),
                 contextType,
-                skipNullSourceValues));
+                skipNullSourceValues,
+                explicitIgnores));
         }
 
         return result.ToImmutable();
+    }
+
+    private static bool TryGetPair(
+        AttributeData mapAttribute,
+        INamedTypeSymbol declaringSymbol,
+        DeclaringSide declaringSide,
+        out INamedTypeSymbol sourceSymbol,
+        out INamedTypeSymbol destinationSymbol)
+    {
+        sourceSymbol = destinationSymbol = declaringSymbol;
+        var arguments = mapAttribute.ConstructorArguments;
+
+        switch (declaringSide)
+        {
+            case DeclaringSide.Neither when arguments.Length == 2 &&
+                                            arguments[0].Value is INamedTypeSymbol source &&
+                                            arguments[1].Value is INamedTypeSymbol destination:
+                sourceSymbol = source;
+                destinationSymbol = destination;
+                return true;
+
+            case DeclaringSide.Source when arguments.Length == 1 && arguments[0].Value is INamedTypeSymbol mapToDestination:
+                destinationSymbol = mapToDestination;
+                return true;
+
+            case DeclaringSide.Destination when arguments.Length == 1 && arguments[0].Value is INamedTypeSymbol mapFromSource:
+                sourceSymbol = mapFromSource;
+                return true;
+
+            default:
+                return false;
+        }
     }
 
     // Shared by all four companion-attribute kinds below: each one's ConstructorArguments[0]

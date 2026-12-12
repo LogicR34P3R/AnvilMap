@@ -12,3 +12,5 @@ AM034 | AnvilMap | Info | Property excluded from SQL projection because its conv
 AM035 | AnvilMap | Info | Mapping with a context isn't reachable through the generic dispatcher or IMapper
 AM036 | AnvilMap | Info | [MapDefault] takes precedence over SkipNullSourceValues
 AM037 | AnvilMap | Warning | [MapCondition] IncludeInProjection couldn't be applied
+AM038 | AnvilMap | Error | Converter or condition method isn't accessible from generated code
+AM039 | AnvilMap | Warning | [MapIgnoreProperty] names a property that doesn't exist

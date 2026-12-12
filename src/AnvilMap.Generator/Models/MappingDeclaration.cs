@@ -31,7 +31,8 @@ internal sealed record MappingDeclaration(
     bool UpdateNestedInPlace = false,
     TypeModel? Context = null,
     ITypeSymbol? ContextSymbol = null,
-    bool SkipNullSourceValues = false)
+    bool SkipNullSourceValues = false,
+    IReadOnlyList<string>? ExplicitIgnores = null)
 {
     // Hand-written Equals/GetHashCode, deliberately excluding SourceSymbol/DestinationSymbol/ContextSymbol/
     // MethodHostSymbol: Roslyn symbols aren't safely comparable across incremental-generator
@@ -58,7 +59,8 @@ internal sealed record MappingDeclaration(
         && (ExplicitIncludes ?? Array.Empty<ExplicitIncludeMapping>())
             .SequenceEqual(other.ExplicitIncludes ?? Array.Empty<ExplicitIncludeMapping>())
         && (ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>())
-            .SequenceEqual(other.ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>());
+            .SequenceEqual(other.ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>())
+        && (ExplicitIgnores ?? Array.Empty<string>()).SequenceEqual(other.ExplicitIgnores ?? Array.Empty<string>());
 
     public override int GetHashCode() =>
         HashCombine.Combine(
@@ -74,7 +76,8 @@ internal sealed record MappingDeclaration(
             HashCombine.CombineSequence(ExplicitConverters),
             HashCombine.CombineSequence(ExplicitDefaults),
             HashCombine.CombineSequence(ExplicitIncludes),
-            HashCombine.CombineSequence(ExplicitCollectionKeys));
+            HashCombine.CombineSequence(ExplicitCollectionKeys),
+            HashCombine.CombineSequence(ExplicitIgnores));
 
     // Declares each field's reversal behavior next to the record itself, so a future field
     // addition has to be a visible, greppable decision here rather than a silent gap in
@@ -82,7 +85,8 @@ internal sealed record MappingDeclaration(
     // reset to empty - all are tied to the original source type, so a reverse mapping needs its
     // own [MapCondition]/[MapUsing]/[MapDefault]/[MapInclude]. Collection keys reset too: the
     // reverse destination property is whatever the original source collection matched by name
-    // or [MapProperty], which isn't known until resolution. MaxDepth, UpdateNestedInPlace, Context and
+    // or [MapProperty], which isn't known until resolution. [MapIgnoreProperty] names reset too: they
+    // name the original destination's properties. MaxDepth, UpdateNestedInPlace, Context and
     // SkipNullSourceValues carry over unchanged.
     // MethodHostSymbol is left unchanged (still the original declaring type) - inert either
     // way since the explicit collections below are wiped, but it's the closest thing to "where
@@ -102,5 +106,6 @@ internal sealed record MappingDeclaration(
         ExplicitDefaults = Array.Empty<ExplicitDefaultMapping>(),
         ExplicitIncludes = Array.Empty<ExplicitIncludeMapping>(),
         ExplicitCollectionKeys = Array.Empty<ExplicitCollectionKeyMapping>(),
+        ExplicitIgnores = Array.Empty<string>(),
     };
 }
