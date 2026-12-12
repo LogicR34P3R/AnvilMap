@@ -30,7 +30,8 @@ internal sealed record MappingDeclaration(
     IReadOnlyList<ExplicitCollectionKeyMapping>? ExplicitCollectionKeys = null,
     bool UpdateNestedInPlace = false,
     TypeModel? Context = null,
-    ITypeSymbol? ContextSymbol = null)
+    ITypeSymbol? ContextSymbol = null,
+    bool SkipNullSourceValues = false)
 {
     // Hand-written Equals/GetHashCode, deliberately excluding SourceSymbol/DestinationSymbol/ContextSymbol/
     // MethodHostSymbol: Roslyn symbols aren't safely comparable across incremental-generator
@@ -49,6 +50,7 @@ internal sealed record MappingDeclaration(
         && MaxDepth == other.MaxDepth
         && UpdateNestedInPlace == other.UpdateNestedInPlace
         && Context == other.Context
+        && SkipNullSourceValues == other.SkipNullSourceValues
         && ExplicitProperties.SequenceEqual(other.ExplicitProperties)
         && ExplicitConditions.SequenceEqual(other.ExplicitConditions)
         && ExplicitConverters.SequenceEqual(other.ExplicitConverters)
@@ -66,6 +68,7 @@ internal sealed record MappingDeclaration(
             MaxDepth,
             UpdateNestedInPlace,
             Context,
+            SkipNullSourceValues,
             HashCombine.CombineSequence(ExplicitProperties),
             HashCombine.CombineSequence(ExplicitConditions),
             HashCombine.CombineSequence(ExplicitConverters),
@@ -79,8 +82,8 @@ internal sealed record MappingDeclaration(
     // reset to empty - all are tied to the original source type, so a reverse mapping needs its
     // own [MapCondition]/[MapUsing]/[MapDefault]/[MapInclude]. Collection keys reset too: the
     // reverse destination property is whatever the original source collection matched by name
-    // or [MapProperty], which isn't known until resolution. MaxDepth, UpdateNestedInPlace and Context
-    // carry over unchanged.
+    // or [MapProperty], which isn't known until resolution. MaxDepth, UpdateNestedInPlace, Context and
+    // SkipNullSourceValues carry over unchanged.
     // MethodHostSymbol is left unchanged (still the original declaring type) - inert either
     // way since the explicit collections below are wiped, but it's the closest thing to "where
     // a reverse-direction attribute would be declared" if one existed.

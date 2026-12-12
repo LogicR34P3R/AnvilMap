@@ -10,3 +10,4 @@ AM032 | AnvilMap | Info | Nested property replaced instead of updated in place
 AM033 | AnvilMap | Error | A called mapping needs a context this mapping can't supply
 AM034 | AnvilMap | Info | Property excluded from SQL projection because its converter takes the mapping context
 AM035 | AnvilMap | Info | Mapping with a context isn't reachable through the generic dispatcher or IMapper
+AM036 | AnvilMap | Info | [MapDefault] takes precedence over SkipNullSourceValues

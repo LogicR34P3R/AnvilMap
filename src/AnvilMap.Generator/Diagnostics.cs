@@ -294,4 +294,12 @@ internal static class Diagnostics
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor DefaultOverridesSkipNull = new(
+        id: "AM036",
+        title: "[MapDefault] takes precedence over SkipNullSourceValues",
+        messageFormat: "Property '{0}' on '{1}' -> '{2}' has a [MapDefault], so a null source value is replaced by the default instead of being skipped by SkipNullSourceValues",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
 }

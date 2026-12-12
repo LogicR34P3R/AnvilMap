@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace AnvilMap.Generator;
 
 // One resolved destination property. A flat record covering every Kind, so several fields
@@ -42,4 +44,8 @@ internal sealed record PropertyMappingModel(
     // The nested/element mapping this property calls takes the context, so it's passed on.
     bool PassContext = false,
     bool ConverterAcceptsContext = false,
-    bool ConditionAcceptsContext = false);
+    bool ConditionAcceptsContext = false,
+    // Source paths (the property itself, or each nullable segment of a flattened path) that are
+    // null-checked before assigning, so a null leaves the destination unchanged.
+    IReadOnlyList<string>? SkipNullSourcePaths = null,
+    bool SkipNullConvertedValue = false);

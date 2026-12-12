@@ -436,6 +436,40 @@ destination is a value type or the nested mapping has no two-argument overload. 
 its destination has `init`-only properties, is built through a constructor, or is a polymorphic
 `[MapInclude]` mapping. Like `MaxDepth`, the option carries over to a `GenerateReverse` mapping.
 
+## Skipping null source values (partial updates)
+
+A patch DTO usually carries only the fields the client changed and leaves the rest `null`. Set
+`SkipNullSourceValues` so those nulls leave the destination alone instead of overwriting it:
+
+```csharp
+[MapTo(typeof(Customer), SkipNullSourceValues = true)]
+public sealed class CustomerPatch
+{
+    public string? Name { get; set; }
+    public int? Age { get; set; }
+    public AddressDto? Address { get; set; }
+}
+
+patch.ToCustomer(existingCustomer); // only the non-null fields change
+```
+
+Every source property that can hold `null` gets a null check before it's assigned. That means
+reference types and `Nullable<T>`, whatever their nullable annotation, because deserialized DTOs
+often hold `null` in non-annotated properties too. Non-nullable value types are always assigned.
+- A flattened path (`source.Owner.Name`) is skipped when any reference-type segment is null.
+- A `[MapUsing]` converter that returns a reference or `Nullable<T>` type is called, and its
+  result is only assigned when it isn't `null`.
+- A `[MapCondition]` is only evaluated for a non-null value.
+- With `UpdateNestedInPlace`, a null nested source leaves the destination's nested object as it
+  is instead of setting it to `null`. A null keyed collection (`[MapCollectionKey]`) is left as
+  it is too, so its items aren't removed.
+- A property with a `[MapDefault]` keeps substituting its default for `null` (`AM036`).
+
+The one-argument `To{Dest}(source)` overload maps onto a new instance through the same code, so
+a null source value there keeps whatever the destination's constructor or initializer set.
+Constructor arguments and `init`-only properties are always passed, and `ProjectTo{Dest}` is
+unaffected. Like `MaxDepth`, the option carries over to a `GenerateReverse` mapping.
+
 ## Passing a mapping context
 
 Converters are static, but some need runtime state: a lookup table, a tenant, or a service.
@@ -846,6 +880,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM033 | Error | A nested, collection-element or `[MapInclude]` mapping declares a `Context` that the calling mapping can't pass on: it has no `Context`, or one that isn't implicitly convertible. |
 | AM034 | Info | A property is left out of the `ProjectTo{Dest}` projection because its `[MapUsing]` converter takes the mapping context. |
 | AM035 | Info | A mapping with a `Context` isn't reachable through `GeneratedMappings.Map`, `IMapper` or interceptors; call `To{Dest}(source, context)` directly. |
+| AM036 | Info | A property on a `SkipNullSourceValues` mapping has a `[MapDefault]`, so a null source value is replaced by the default instead of being skipped. |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.

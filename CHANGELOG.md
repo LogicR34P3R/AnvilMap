@@ -26,6 +26,10 @@ All notable changes to this project are documented here. Format based on
   one. New diagnostics: AM033 (Error, a called mapping needs a context the caller can't supply),
   AM034 (Info, context converter left out of a projection) and AM035 (Info, context mappings
   aren't covered by `GeneratedMappings.Map`/`IMapper`/interceptors).
+- **Partial updates with `SkipNullSourceValues = true`** on `[MapTo]`/`[MapFrom]`. A source
+  property whose value is `null` at runtime leaves the destination property unchanged, including
+  flattened paths with a null segment, converter results, nested in-place updates and keyed
+  collections. New info diagnostic AM036 reports properties whose `[MapDefault]` takes precedence.
 
 ### Fixed
 

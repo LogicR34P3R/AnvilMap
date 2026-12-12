@@ -91,6 +91,10 @@ internal static class MappingDiscovery
                 .FirstOrDefault(x => x.Key == "UpdateNestedInPlace")
                 .Value.Value as bool? ?? false;
 
+            var skipNullSourceValues = mapAttribute.NamedArguments
+                .FirstOrDefault(x => x.Key == "SkipNullSourceValues")
+                .Value.Value as bool? ?? false;
+
             var contextType = mapAttribute.NamedArguments
                 .FirstOrDefault(x => x.Key == "Context")
                 .Value.Value as ITypeSymbol;
@@ -114,7 +118,8 @@ internal static class MappingDiscovery
                 explicitCollectionKeys,
                 updateNestedInPlace,
                 contextType is null ? null : TypeModel.From(contextType),
-                contextType));
+                contextType,
+                skipNullSourceValues));
         }
 
         return result.ToImmutable();

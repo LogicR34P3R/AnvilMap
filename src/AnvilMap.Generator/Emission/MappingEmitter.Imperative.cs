@@ -382,19 +382,25 @@ internal static partial class MappingEmitter
 
             if (!isRecursive && property.CollectionKey is not null)
             {
-                EmitGuarded(writer, BuildConditionGuard(property), () => EmitKeyedCollectionUpdate(writer, property, useNullableReferenceTypes));
+                EmitGuarded(writer, BuildPropertyGuard(property), () => EmitKeyedCollectionUpdate(writer, property, useNullableReferenceTypes));
                 continue;
             }
 
             if (!isRecursive && property.UpdateNestedInPlace)
             {
-                EmitGuarded(writer, BuildConditionGuard(property), () => EmitNestedUpdateInPlace(writer, property, useNullableReferenceTypes));
+                EmitGuarded(writer, BuildPropertyGuard(property), () => EmitNestedUpdateInPlace(writer, property, useNullableReferenceTypes));
                 continue;
             }
 
             if (!isRecursive && ShouldUseLoopMaterialization(property))
             {
                 EmitLoopMaterializedAssignment(writer, property);
+                continue;
+            }
+
+            if (property.SkipNullConvertedValue)
+            {
+                EmitGuarded(writer, BuildConditionGuard(property), () => EmitSkipNullConvertedAssignment(writer, property));
                 continue;
             }
 
@@ -414,9 +420,9 @@ internal static partial class MappingEmitter
                 guards.Add($"depth < {recursionContext!.MaxDepth}");
             }
 
-            if (BuildConditionGuard(property) is { } conditionGuard)
+            if (BuildPropertyGuard(property) is { } propertyGuard)
             {
-                guards.Add(conditionGuard);
+                guards.Add(propertyGuard);
             }
 
             if (guards.Count == 0)
@@ -457,7 +463,7 @@ internal static partial class MappingEmitter
         var elementValue = $"source.{property.SourcePropertyName}[i].To{property.ElementDestinationType.SimpleName}({ContextOnly(property)})";
         var destinationProperty = property.DestinationPropertyName;
 
-        EmitGuarded(writer, BuildConditionGuard(property), () =>
+        EmitGuarded(writer, BuildPropertyGuard(property), () =>
         {
             if (property.DestinationCollectionShape == CollectionShape.Array)
             {
@@ -484,6 +490,31 @@ internal static partial class MappingEmitter
         => property.ConditionMethodName is null
             ? null
             : $"{property.MethodHostType!.FullyQualifiedName}.{property.ConditionMethodName}(source{(property.ConditionAcceptsDestination ? ", destination" : "")}{(property.ConditionAcceptsContext ? ", context" : "")})";
+
+    private static string? BuildSkipNullGuard(PropertyMappingModel property)
+        => property.SkipNullSourcePaths is { Count: > 0 } paths
+            ? string.Join(" && ", paths.Select(path => $"source.{path} != null"))
+            : null;
+
+    private static string? BuildPropertyGuard(PropertyMappingModel property)
+    {
+        var guards = new[] { BuildSkipNullGuard(property), BuildConditionGuard(property) }
+            .Where(guard => guard is not null)
+            .ToList();
+
+        return guards.Count > 0 ? string.Join(" && ", guards) : null;
+    }
+
+    private static void EmitSkipNullConvertedAssignment(CodeWriter writer, PropertyMappingModel property)
+    {
+        var local = $"converted{property.DestinationPropertyName}";
+        writer.WriteLine($"var {local} = {ConverterCall(property, "source")};");
+        writer.WriteLine($"if ({local} != null)");
+        using (writer.Indent())
+        {
+            writer.WriteLine($"destination.{property.DestinationPropertyName} = {local};");
+        }
+    }
 
     // Real braces, not writer.Indent(): a multi-statement body would otherwise only have its
     // first line gated.

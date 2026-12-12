@@ -197,7 +197,8 @@ internal static partial class MappingResolver
                     MethodHostType: TypeModel.From(declaration.MethodHostSymbol),
                     InlinedConverterProjectionTemplate: inlinedProjectionTemplate,
                     ConverterAcceptsContext: converterAcceptsContext,
-                    ConditionAcceptsContext: converterCondition.AcceptsContext));
+                    ConditionAcceptsContext: converterCondition.AcceptsContext,
+                    SkipNullConvertedValue: ResolveSkipNullConvertedValue(declaration, destinationProperty, converter, converterDefault, report)));
 
                 continue;
             }
@@ -209,6 +210,7 @@ internal static partial class MappingResolver
 
             IPropertySymbol? sourceProperty = null;
             string? flattenedSourcePath = null;
+            IReadOnlyList<IPropertySymbol>? sourcePath = null;
             string? explicitPathFailureReason = null;
 
             if (sourceProperties.TryGetValue(sourceName, out var directMatch))
@@ -227,6 +229,7 @@ internal static partial class MappingResolver
                 {
                     sourceProperty = path[path.Count - 1];
                     flattenedSourcePath = sourceName;
+                    sourcePath = path;
                 }
             }
             else if (!hasExplicitOverride)
@@ -250,6 +253,7 @@ internal static partial class MappingResolver
                 {
                     sourceProperty = path[path.Count - 1];
                     flattenedSourcePath = string.Join(".", path.Select(p => p.Name));
+                    sourcePath = path;
                 }
             }
 
@@ -372,7 +376,8 @@ internal static partial class MappingResolver
                 CollectionKey: collectionKey,
                 UpdateNestedInPlace: updateNestedInPlace,
                 PassContext: passContext,
-                ConditionAcceptsContext: condition.AcceptsContext));
+                ConditionAcceptsContext: condition.AcceptsContext,
+                SkipNullSourcePaths: ResolveSkipNullSourcePaths(declaration, destinationProperty, sourcePath ?? new[] { sourceProperty }, propertyDefault, report)));
         }
 
         foreach (var unknownKeyProperty in explicitCollectionKeys.Keys.Where(name => !visitedDestinationProperties.Contains(name)))

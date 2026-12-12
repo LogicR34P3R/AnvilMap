@@ -52,6 +52,12 @@ public sealed class MapFromAttribute : Attribute
     public bool UpdateNestedInPlace { get; set; }
 
     /// <summary>
+    /// When <see langword="true"/>, a <see langword="null"/> source value leaves the destination property unchanged.
+    /// See <see cref="MapToAttribute.SkipNullSourceValues"/> - behaves identically here.
+    /// </summary>
+    public bool SkipNullSourceValues { get; set; }
+
+    /// <summary>
     /// A type passed into every generated mapping method as an extra <c>context</c> argument.
     /// See <see cref="MapToAttribute.Context"/> - behaves identically here.
     /// </summary>

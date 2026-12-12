@@ -97,7 +97,7 @@ internal static partial class MappingEmitter
         var toElement = $"To{property.ElementDestinationType.SimpleName}";
         var replacement = BuildValueExpression(property with { SourceIsNullable = false, CollectionKey = null }, useNullableReferenceTypes);
 
-        using (property.SourceIsNullable ? writer.Block($"if ({sourceCollection} != null)") : writer.Block())
+        using (property.SourceIsNullable && property.SkipNullSourcePaths is null ? writer.Block($"if ({sourceCollection} != null)") : writer.Block())
         {
             writer.WriteLine($"if ({destinationCollection} == null)");
             using (writer.Block())
@@ -163,7 +163,7 @@ internal static partial class MappingEmitter
         var destinationValue = $"destination.{property.DestinationPropertyName}";
         var toNested = $"To{property.DestinationType.SimpleName}";
 
-        if (property.SourceIsNullable)
+        if (property.SourceIsNullable && property.SkipNullSourcePaths is null)
         {
             writer.WriteLine($"if ({sourceValue} == null)");
             using (writer.Indent())

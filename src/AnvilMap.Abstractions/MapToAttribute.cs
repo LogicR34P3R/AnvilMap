@@ -48,6 +48,15 @@ public sealed class MapToAttribute : Attribute
     public bool UpdateNestedInPlace { get; set; }
 
     /// <summary>
+    /// When <see langword="true"/>, a source property whose value is <see langword="null"/> leaves the
+    /// destination property unchanged instead of overwriting it, so a partial (patch) DTO only
+    /// updates the fields it carries. Applies wherever properties are assigned onto a destination;
+    /// values that go into a constructor or object initializer are still always passed. A property
+    /// with a [MapDefault] substitutes its default instead (AM036).
+    /// </summary>
+    public bool SkipNullSourceValues { get; set; }
+
+    /// <summary>
     /// A type passed into every generated mapping method as an extra <c>context</c> argument:
     /// <c>To{Dest}(source, context)</c> and <c>To{Dest}(source, destination, context)</c> replace
     /// the context-free overloads. <see cref="MapUsingAttribute"/> converters and
