@@ -1149,6 +1149,54 @@ Once the depth limit is hit, the recursive property is left unset instead of con
 to `0` (unlimited — safe for a non-cyclic tree, but only guards *direct* self-reference within
 one `[MapTo]` declaration, not a cycle spanning two different declared mappings).
 
+## Strict projections
+
+Some properties can't go into a SQL projection, so the generator leaves them out and the projected
+object keeps that property's default value. By default each one is an informational diagnostic,
+easy to miss:
+
+- a `[MapCondition]` without `IncludeInProjection = true` (`AM005`);
+- an automatic `enum` → `string` conversion (`AM022`);
+- an `ImmutableArray<T>`/`ObservableCollection<T>` destination (`AM023`);
+- a `[MapUsing]` converter that takes the mapping context (`AM034`);
+- a nested mapping from a referenced project (`AM040`).
+
+When the projection can't be generated at all, that's `AM002` (cyclic graph) or `AM028`
+(polymorphic mapping).
+
+`StrictProjection = true` turns each of these into a build error. A property that's left out
+reports `AM045`; a projection that isn't generated at all reports `AM046`:
+
+```csharp
+[MapTo(typeof(OrderDto), StrictProjection = true)]
+public sealed class Order
+{
+    public int Id { get; set; }
+    public List<Line> Lines { get; set; } = new();
+}
+```
+
+The check covers the nested mappings inlined into that projection too. If `Line` → `LineDto`
+converts an enum to string, the `Order` mapping above reports `AM045` for `LineDto.State` at
+its own `[MapTo]`, and the message names the projection it came through. It's on `[MapFrom]` and
+`[MapBetween]` as well, and a `GenerateReverse` mapping is strict in both directions.
+
+To make every mapping in a project strict, set the MSBuild property:
+
+```xml
+<PropertyGroup>
+  <AnvilMapStrictProjection>true</AnvilMapStrictProjection>
+</PropertyGroup>
+```
+
+A mapping that sets `StrictProjection = false` itself is exempt. Use that for one whose gaps you
+accept, such as a view model that's only ever mapped in memory.
+
+Strict mode is about columns that are silently missing. A `[MapUsing]` converter that isn't
+inlined still turns into a method call in the projection, which EF Core either evaluates on the
+client (in the final `Select`) or rejects. Strict mode doesn't flag those; use
+`InlineInProjection` or `ProjectUsing` to keep them translatable.
+
 ## Inspecting the generated code
 
 Add this to your project to write the generated source to disk so you can read it:
@@ -1214,6 +1262,8 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM042 | Error | Two mappings from the same source type would generate the same method name, e.g. two destinations named `Step` in different namespaces. The second one is skipped; set `MethodName` on one of them. |
 | AM043 | Warning | `ReverseMethodName` is set without `GenerateReverse`, so it has no effect. |
 | AM044 | Error | A `[MapInclude]`'s derived mapping wasn't generated itself (e.g. `AM006`), so the include was dropped. |
+| AM045 | Error | A property is left out of the SQL projection of a mapping with `StrictProjection` (or `AnvilMapStrictProjection`) set, for one of the reasons `AM005`, `AM022`, `AM023`, `AM034` and `AM040` describe. Reported instead of that diagnostic, once per property, at the strict mapping's attribute. See "Strict projections". |
+| AM046 | Error | No SQL projection could be generated for a strict mapping (a cyclic graph, `AM002`, or a polymorphic mapping, `AM028`). |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.
@@ -1233,6 +1283,11 @@ dotnet_diagnostic.AM019.severity = none
 `severity` accepts `error`, `warning`, `suggestion`, `silent`, or `none` (fully disabled). This is
 standard `.editorconfig`/Roslyn behavior, not anything AnvilMap-specific — the same syntax works
 for any analyzer's diagnostics, `AMxxx` or otherwise.
+
+A `[*.cs]` section only applies to a diagnostic that points at a file. The projection diagnostics
+(`AM002`, `AM005`, `AM022`, `AM023`, `AM028`, `AM034`, `AM040`, `AM045`, `AM046`) point at the
+mapping's attribute, and `AM041`/`AM042` at its type. Most others have no source location yet;
+set their severity in a global config file (`.globalconfig` with `is_global = true`) instead.
 
 ## Multi-project solutions
 

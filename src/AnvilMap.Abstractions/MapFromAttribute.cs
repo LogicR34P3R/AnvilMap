@@ -79,4 +79,7 @@ public sealed class MapFromAttribute : Attribute
 
     /// <summary>See <see cref="MapToAttribute.OnTypeMismatch"/> - behaves identically here.</summary>
     public TypeMismatchBehavior OnTypeMismatch { get; set; }
+
+    /// <summary>See <see cref="MapToAttribute.StrictProjection"/> - behaves identically here.</summary>
+    public bool StrictProjection { get; set; }
 }

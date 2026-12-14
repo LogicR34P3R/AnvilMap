@@ -35,7 +35,9 @@ internal sealed record MappingDeclaration(
     IReadOnlyList<string>? ExplicitIgnores = null,
     string? CustomMethodName = null,
     string? CustomReverseMethodName = null,
-    bool ReplaceOnTypeMismatch = false)
+    bool ReplaceOnTypeMismatch = false,
+    bool? StrictProjection = null,
+    Location? AttributeLocation = null)
 {
     public string MethodName => CustomMethodName ?? "To" + Destination.SimpleName;
 
@@ -60,6 +62,8 @@ internal sealed record MappingDeclaration(
         && CustomMethodName == other.CustomMethodName
         && CustomReverseMethodName == other.CustomReverseMethodName
         && ReplaceOnTypeMismatch == other.ReplaceOnTypeMismatch
+        && StrictProjection == other.StrictProjection
+        && Equals(AttributeLocation, other.AttributeLocation)
         && ExplicitProperties.SequenceEqual(other.ExplicitProperties)
         && ExplicitConditions.SequenceEqual(other.ExplicitConditions)
         && ExplicitConverters.SequenceEqual(other.ExplicitConverters)
@@ -88,7 +92,9 @@ internal sealed record MappingDeclaration(
             HashCombine.CombineSequence(ExplicitIgnores),
             CustomMethodName,
             CustomReverseMethodName,
-            ReplaceOnTypeMismatch);
+            ReplaceOnTypeMismatch,
+            StrictProjection,
+            AttributeLocation);
 
     // Declares each field's reversal behavior next to the record itself, so a future field
     // addition has to be a visible, greppable decision here rather than a silent gap in

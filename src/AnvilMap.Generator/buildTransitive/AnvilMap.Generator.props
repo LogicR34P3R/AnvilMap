@@ -13,4 +13,8 @@
   <PropertyGroup>
     <InterceptorsNamespaces>$(InterceptorsNamespaces);AnvilMap</InterceptorsNamespaces>
   </PropertyGroup>
+
+  <ItemGroup>
+    <CompilerVisibleProperty Include="AnvilMapStrictProjection" />
+  </ItemGroup>
 </Project>

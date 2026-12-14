@@ -34,6 +34,12 @@ All notable changes to this project are documented here. Format based on
   falling back to the `[MapDefault]` value or `default`, in both the in-memory mapper and the
   projection. Previously such a property wasn't mapped (`AM001`/`AM021`). A `Nullable<T>` struct
   along the way still isn't supported.
+- `StrictProjection` on `[MapTo]`, `[MapFrom]` and `[MapBetween]`, and the project-wide
+  `<AnvilMapStrictProjection>true</AnvilMapStrictProjection>` MSBuild property. A property left out
+  of a strict mapping's SQL projection is reported as the error `AM045`, and a projection that
+  couldn't be generated as `AM046`, in place of the informational `AM002`/`AM005`/`AM022`/`AM023`/
+  `AM028`/`AM034`/`AM040`. Covers nested mappings inlined into the projection.
+  `StrictProjection = false` exempts one mapping in a strict project.
 - `AM041` (invalid method name), `AM042` (two mappings from one source generate the same method
   name, reported instead of a `CS0111` compile error) and `AM043` (`ReverseMethodName` without
   `GenerateReverse`).
@@ -56,6 +62,10 @@ All notable changes to this project are documented here. Format based on
 
 ### Fixed
 
+- A gap in a nested mapping's projection (e.g. `AM022`, `AM034`) is reported once, rather than
+  once for every projection that inlines that mapping.
+- The projection diagnostics now point at the mapping's attribute instead of having no location,
+  so a `[*.cs]` `.editorconfig` section can change their severity.
 - A `[MapInclude]` whose derived mapping wasn't generated (e.g. skipped with `AM006`) no longer
   produces a call to a method that doesn't exist (`CS1061`); the include is dropped and reported as
   `AM044`.

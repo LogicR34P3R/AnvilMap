@@ -9,6 +9,8 @@ AM041 | AnvilMap | Error | MethodName isn't a valid C# identifier
 AM042 | AnvilMap | Error | Two mappings from the same source generate the same method name
 AM043 | AnvilMap | Warning | ReverseMethodName has no effect without GenerateReverse
 AM044 | AnvilMap | Error | [MapInclude] derived mapping wasn't generated
+AM045 | AnvilMap | Error | Property left out of a strict SQL projection
+AM046 | AnvilMap | Error | SQL projection not generated for a strict mapping
 
 ### Removed Rules
 

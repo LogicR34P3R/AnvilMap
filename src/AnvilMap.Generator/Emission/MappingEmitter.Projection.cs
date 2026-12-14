@@ -20,7 +20,7 @@ internal static partial class MappingEmitter
         List<ProjectionField> projectionFields,
         HashSet<string> destinationTypesUsingBind,
         bool useNullableReferenceTypes,
-        System.Action<Diagnostic>? report)
+        System.Action<ProjectionGap>? report)
     {
         // `visiting` guards against infinite recursion on a cyclic mapping graph; hitting an
         // already-visiting pair aborts the whole projection rather than truncating it.
@@ -35,19 +35,21 @@ internal static partial class MappingEmitter
             // Only report AM002 when this mapping has no such already-explained reason.
             if (mapping.Includes is { Count: > 0 })
             {
-                report?.Invoke(Diagnostic.Create(
+                report?.Invoke(new ProjectionGap(
+                    mapping,
+                    null,
                     Diagnostics.PolymorphicProjectionUnsupported,
-                    Location.None,
-                    mapping.Source.DisplayName,
-                    mapping.Destination.DisplayName));
+                    new object[] { mapping.Source.DisplayName, mapping.Destination.DisplayName },
+                    "one of its [MapInclude] derived mappings, or the base mapping itself, can't be projected"));
             }
             else if (!mappingsWithOrphanedNestedReference.Contains((mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName)))
             {
-                report?.Invoke(Diagnostic.Create(
+                report?.Invoke(new ProjectionGap(
+                    mapping,
+                    null,
                     Diagnostics.ProjectionCycleSkipped,
-                    Location.None,
-                    mapping.Source.DisplayName,
-                    mapping.Destination.DisplayName));
+                    new object[] { mapping.Source.DisplayName, mapping.Destination.DisplayName },
+                    "the mapping graph is cyclic"));
             }
 
             return;
@@ -146,7 +148,7 @@ internal static partial class MappingEmitter
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
         bool useNullableReferenceTypes,
-        System.Action<Diagnostic>? report)
+        System.Action<ProjectionGap>? report)
     {
         var pairKey = (mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName);
 
@@ -176,12 +178,11 @@ internal static partial class MappingEmitter
             // inlined (IncludeInProjection), the property is dropped (AM005) and never selected.
             if (property is { ConditionMethodName: not null, InlinedConditionProjectionTemplate: null })
             {
-                report?.Invoke(Diagnostic.Create(
+                report?.Invoke(PropertyGap(
+                    mapping,
+                    property,
                     Diagnostics.ConditionalPropertyExcludedFromProjection,
-                    Location.None,
-                    property.DestinationPropertyName,
-                    mapping.Source.DisplayName,
-                    mapping.Destination.DisplayName));
+                    "it has a [MapCondition] without IncludeInProjection = true"));
                 continue;
             }
 
@@ -191,12 +192,11 @@ internal static partial class MappingEmitter
             // falls through to the switch below like any other plain value.
             if (property is { Kind: PropertyMappingKind.EnumConversion, EnumConversion: EnumConversionKind.ToString })
             {
-                report?.Invoke(Diagnostic.Create(
+                report?.Invoke(PropertyGap(
+                    mapping,
+                    property,
                     Diagnostics.EnumToStringExcludedFromProjection,
-                    Location.None,
-                    property.DestinationPropertyName,
-                    mapping.Source.DisplayName,
-                    mapping.Destination.DisplayName));
+                    "it converts an enum to string, which most query providers can't translate"));
                 continue;
             }
 
@@ -204,24 +204,23 @@ internal static partial class MappingEmitter
             // here to inline as a nested initializer.
             if (property.ReferencedMapping is not null)
             {
-                report?.Invoke(Diagnostic.Create(
+                var referencedClass = property.ReferencedMapping.MappingsClass.Replace("global::", "");
+                report?.Invoke(PropertyGap(
+                    mapping,
+                    property,
                     Diagnostics.ReferencedMappingExcludedFromProjection,
-                    Location.None,
-                    property.DestinationPropertyName,
-                    mapping.Source.DisplayName,
-                    mapping.Destination.DisplayName,
-                    property.ReferencedMapping.MappingsClass.Replace("global::", "")));
+                    $"it uses a mapping generated in a referenced project ('{referencedClass}')",
+                    referencedClass));
                 continue;
             }
 
             if (property is { Kind: PropertyMappingKind.Converted, ConverterAcceptsContext: true, ProjectionConverterMethodName: null })
             {
-                report?.Invoke(Diagnostic.Create(
+                report?.Invoke(PropertyGap(
+                    mapping,
+                    property,
                     Diagnostics.ContextConverterExcludedFromProjection,
-                    Location.None,
-                    property.DestinationPropertyName,
-                    mapping.Source.DisplayName,
-                    mapping.Destination.DisplayName));
+                    "its [MapUsing] converter takes the mapping context, which a projection has no value for"));
                 continue;
             }
 
@@ -229,12 +228,11 @@ internal static partial class MappingEmitter
             // confirmed translatable by SQL query providers (AM023), unlike List/Array/HashSet.
             if (property is { Kind: PropertyMappingKind.Enumerable, DestinationCollectionShape: CollectionShape.ImmutableArray or CollectionShape.ObservableCollection })
             {
-                report?.Invoke(Diagnostic.Create(
+                report?.Invoke(PropertyGap(
+                    mapping,
+                    property,
                     Diagnostics.CollectionShapeExcludedFromProjection,
-                    Location.None,
-                    property.DestinationPropertyName,
-                    mapping.Source.DisplayName,
-                    mapping.Destination.DisplayName,
+                    $"it materializes into '{property.DestinationType.DisplayName}', which isn't confirmed translatable by SQL query providers",
                     property.DestinationType.DisplayName));
                 continue;
             }
@@ -359,7 +357,7 @@ internal static partial class MappingEmitter
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
         bool useNullableReferenceTypes,
-        System.Action<Diagnostic>? report)
+        System.Action<ProjectionGap>? report)
     {
         var pairKey = (mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName);
 
@@ -415,7 +413,7 @@ internal static partial class MappingEmitter
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
         bool useNullableReferenceTypes,
-        System.Action<Diagnostic>? report)
+        System.Action<ProjectionGap>? report)
     {
         if (!byPair.TryGetValue((property.SourceType.FullyQualifiedName, property.DestinationType.FullyQualifiedName), out var nested))
         {
@@ -432,7 +430,7 @@ internal static partial class MappingEmitter
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
         bool useNullableReferenceTypes,
-        System.Action<Diagnostic>? report)
+        System.Action<ProjectionGap>? report)
     {
         if (property.ElementSourceType is null || property.ElementDestinationType is null)
         {
@@ -464,5 +462,72 @@ internal static partial class MappingEmitter
         }
 
         return $"{elementAccess}.Select(x => {elementInitializer}).{materialize}";
+    }
+    private static ProjectionGap PropertyGap(
+        MappingModel mapping,
+        PropertyMappingModel property,
+        DiagnosticDescriptor descriptor,
+        string reason,
+        params object[] extraArguments)
+        => new(
+            mapping,
+            property.DestinationPropertyName,
+            descriptor,
+            new object[] { property.DestinationPropertyName, mapping.Source.DisplayName, mapping.Destination.DisplayName }
+                .Concat(extraArguments)
+                .ToArray(),
+            reason);
+
+    private static void ReportProjectionGaps(
+        IEnumerable<(MappingModel Root, ProjectionGap Gap)> gaps,
+        System.Action<Diagnostic>? report)
+    {
+        if (report is null)
+        {
+            return;
+        }
+
+        var groups = gaps.GroupBy(g => (
+            g.Gap.Descriptor.Id,
+            g.Gap.Owner.Source.FullyQualifiedName,
+            g.Gap.Owner.Destination.FullyQualifiedName,
+            g.Gap.PropertyName));
+
+        foreach (var group in groups)
+        {
+            var gap = group.First().Gap;
+            var owner = gap.Owner;
+            var strictRoot = owner.StrictProjection == true
+                ? owner
+                : group.Select(g => g.Root).FirstOrDefault(root => root.StrictProjection == true);
+
+            if (strictRoot is null)
+            {
+                report(Diagnostic.Create(gap.Descriptor, owner.Location ?? Location.None, gap.Arguments));
+                continue;
+            }
+
+            var through = ReferenceEquals(strictRoot, owner)
+                ? ""
+                : $" projected by '{strictRoot.Source.DisplayName}' -> '{strictRoot.Destination.DisplayName}'";
+            var location = strictRoot.Location ?? owner.Location ?? Location.None;
+
+            report(gap.PropertyName is null
+                ? Diagnostic.Create(
+                    Diagnostics.StrictProjectionNotGenerated,
+                    location,
+                    owner.Source.DisplayName,
+                    owner.Destination.DisplayName,
+                    through,
+                    gap.Reason)
+                : Diagnostic.Create(
+                    Diagnostics.StrictProjectionPropertyExcluded,
+                    location,
+                    gap.PropertyName,
+                    owner.Source.DisplayName,
+                    owner.Destination.DisplayName,
+                    through,
+                    gap.Reason));
+        }
     }
 }

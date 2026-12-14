@@ -131,6 +131,10 @@ internal static class MappingDiscovery
                 .FirstOrDefault(x => x.Key == "OnTypeMismatch")
                 .Value.Value as int? == 1;
 
+            var strictProjection = mapAttribute.NamedArguments
+                .FirstOrDefault(x => x.Key == "StrictProjection")
+                .Value.Value as bool?;
+
             result.Add(new MappingDeclaration(
                 TypeModel.From(sourceSymbol),
                 TypeModel.From(destinationSymbol),
@@ -152,7 +156,9 @@ internal static class MappingDiscovery
                 explicitIgnores,
                 methodName,
                 reverseMethodName,
-                replaceOnTypeMismatch));
+                replaceOnTypeMismatch,
+                strictProjection,
+                mapAttribute.ApplicationSyntaxReference?.GetSyntax().GetLocation()));
         }
 
         return result.ToImmutable();

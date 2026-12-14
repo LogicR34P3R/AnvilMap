@@ -129,11 +129,14 @@ internal static partial class MappingEmitter
                     // - only those need Expression.Bind trim protection.
                     var destinationTypesUsingBind = new HashSet<string>();
                     var projectionFieldNames = AssignProjectionFieldNames(validMappings);
+                    var projectionGaps = new List<(MappingModel Root, ProjectionGap Gap)>();
 
                     foreach (var mapping in validMappings)
                     {
-                        EmitProjection(writer, mapping, byPair, mappingsWithOrphanedNestedReference, projectionFieldNames, projectionFieldInitializers, projectionFields, destinationTypesUsingBind, capabilities.UseNullableReferenceTypes, report);
+                        EmitProjection(writer, mapping, byPair, mappingsWithOrphanedNestedReference, projectionFieldNames, projectionFieldInitializers, projectionFields, destinationTypesUsingBind, capabilities.UseNullableReferenceTypes, gap => projectionGaps.Add((mapping, gap)));
                     }
+
+                    ReportProjectionGaps(projectionGaps, report);
 
                     if (projectionFieldInitializers.Count > 0)
                     {

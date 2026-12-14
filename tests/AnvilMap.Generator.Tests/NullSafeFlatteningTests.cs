@@ -94,7 +94,7 @@ public static class Scenario
 
         Assert.Equal(Invoke(result, "Mapped"), Invoke(result, "Projected"));
         Assert.Contains("OrderToOrderDtoProjection = source => new global::Sample.OrderDto { Id = source.Id, CustomerName = (source.Customer == null ? default(string)! : source.Customer!.Name), CustomerAddressCity = (source.Customer == null || source.Customer.Address == null ? default(string)! : source.Customer!.Address!.City), CustomerAddressZip = (source.Customer == null || source.Customer.Address == null ? default(int)! : source.Customer!.Address!.Zip) };", result.GeneratedSource);
-        Assert.DoesNotContain("?.", result.GeneratedSource![result.GeneratedSource.IndexOf("OrderToOrderDtoProjection = ", System.StringComparison.Ordinal)..].Split('\n')[0]);
+        Assert.DoesNotContain("?.", result.GeneratedSource![result.GeneratedSource!.IndexOf("OrderToOrderDtoProjection = ", System.StringComparison.Ordinal)..].Split('\n')[0]);
     }
 
     [Fact]
