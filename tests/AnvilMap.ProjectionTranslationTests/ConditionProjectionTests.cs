@@ -35,4 +35,18 @@ public sealed class ConditionProjectionTests : IDisposable
         Assert.Equal("live:s|null:(draft)", string.Join("|", results.Select(r => $"{r.Body ?? "null"}:{r.Summary}")));
         Assert.Contains("CASE", query.ToQueryString());
     }
+
+    [Fact]
+    public void ProjectedTo_TranslatesToTheSameSqlAsTheTypedProjection()
+    {
+        using var db = new TestDbContext(_options);
+
+        var typed = db.Articles.OrderBy(a => a.Id).ProjectToArticleDto();
+        var generic = db.Articles.OrderBy(a => a.Id).ProjectedTo<ArticleDto>();
+
+        Assert.Equal(typed.ToQueryString(), generic.ToQueryString());
+        Assert.Equal(
+            string.Join("|", typed.ToList().Select(r => $"{r.Body}:{r.Summary}")),
+            string.Join("|", generic.ToList().Select(r => $"{r.Body}:{r.Summary}")));
+    }
 }

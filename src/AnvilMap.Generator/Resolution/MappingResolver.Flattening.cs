@@ -9,13 +9,12 @@ namespace AnvilMap.Generator;
 // a chain of nested property accesses - e.g. HomeAddressCity -> source.HomeAddress.City. A
 // fallback for the default name-matching path only; an explicit [MapProperty] override instead
 // walks a dotted source name it's given literally (TryResolveExplicitPath below) - no PascalCase
-// search needed there, since every segment is already spelled out. Both share the same
-// deliberately conservative rule: every non-terminal segment in a candidate path must be
-// non-nullable, so the emitted chain (source.A.B.C) never needs a null-guard - a genuinely
-// nullable intermediate segment is excluded rather than attempting `?.` chaining (which would
-// also need a fallback for a non-nullable destination leaf). Ambiguous PascalCase matches (more
-// than one valid split) are surfaced as AM010 and left unmapped rather than guessing - same
-// fail-closed posture as TryMatchConstructor.
+// search needed there, since every segment is already spelled out. A nullable reference segment
+// before the last one is allowed: the emitter null-checks it first and falls back to the
+// [MapDefault] value or default (see NullGuardedPrefixes). A Nullable<T> segment there isn't,
+// since reading through it needs .Value. When several PascalCase splits match and exactly one
+// avoids nullable segments, that one wins; otherwise they're surfaced as AM010 and left unmapped
+// rather than guessing - same fail-closed posture as TryMatchConstructor.
 internal static partial class MappingResolver
 {
     // Returns the unique matching property chain (root-to-leaf, length >= 2), or null if zero
@@ -28,6 +27,15 @@ internal static partial class MappingResolver
     {
         var results = new List<List<IPropertySymbol>>();
         FindPaths(sourceType, destinationPropertyName, new List<IPropertySymbol>(), results);
+
+        if (results.Count > 1)
+        {
+            var withoutNullable = results.Where(r => NullablePrefixCount(r) == 0).ToList();
+            if (withoutNullable.Count == 1)
+            {
+                results = withoutNullable;
+            }
+        }
 
         if (results.Count == 1)
         {
@@ -68,9 +76,9 @@ internal static partial class MappingResolver
 
             var isLast = i == segments.Length - 1;
 
-            if (!isLast && IsNullableSegment(property.Type))
+            if (!isLast && IsNullableValueSegment(property.Type))
             {
-                failureReason = $"'{segment}' is nullable, so the chain can't continue through it safely - only the last segment in a [MapProperty] source path may be nullable";
+                failureReason = $"'{segment}' is a nullable value type, so the chain can't continue through it - only the last segment in a [MapProperty] source path may be a Nullable<T>";
                 return null;
             }
 
@@ -121,8 +129,7 @@ internal static partial class MappingResolver
                 continue;
             }
 
-            // An intermediate (non-terminal) segment must be non-nullable - see file header.
-            if (IsNullableSegment(property.Type))
+            if (IsNullableValueSegment(property.Type))
             {
                 continue;
             }
@@ -133,7 +140,34 @@ internal static partial class MappingResolver
         }
     }
 
-    private static bool IsNullableSegment(ITypeSymbol type)
-        => type.NullableAnnotation == NullableAnnotation.Annotated
-            || (type.IsValueType && type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
+    private static bool IsNullableValueSegment(ITypeSymbol type)
+        => type.IsValueType && type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+
+    private static bool IsNullableReferenceSegment(ITypeSymbol type)
+        => type.IsReferenceType && type.NullableAnnotation == NullableAnnotation.Annotated;
+
+    // Prefixes of the path that end in a nullable reference before the last segment, e.g.
+    // ["Asset", "Asset.Owner"] for Asset?.Owner?.Name. The emitter checks each for null first.
+    private static IReadOnlyList<string>? NullGuardedPrefixes(IReadOnlyList<IPropertySymbol>? path)
+    {
+        if (path is null)
+        {
+            return null;
+        }
+
+        var prefixes = new List<string>();
+
+        for (var i = 0; i < path.Count - 1; i++)
+        {
+            if (IsNullableReferenceSegment(path[i].Type))
+            {
+                prefixes.Add(string.Join(".", path.Take(i + 1).Select(p => p.Name)));
+            }
+        }
+
+        return prefixes.Count > 0 ? prefixes : null;
+    }
+
+    private static int NullablePrefixCount(IReadOnlyList<IPropertySymbol> path)
+        => NullGuardedPrefixes(path)?.Count ?? 0;
 }

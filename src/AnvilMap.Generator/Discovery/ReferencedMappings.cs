@@ -5,24 +5,30 @@ using Microsoft.CodeAnalysis;
 
 namespace AnvilMap.Generator;
 
-internal sealed record ReferencedMapping(string MappingsClass, bool SupportsUpdateInPlace);
+internal sealed record ReferencedMapping(string MappingsClass, bool SupportsUpdateInPlace, string MethodName);
 
 // The mappings other projects generated, read from their [GeneratedMappings]-marked classes, so
 // this project can call them for nested properties and chain to their dispatcher tables.
 internal sealed class ReferencedMappings
 {
-    public static readonly ReferencedMappings None = new(new List<string>(), new Dictionary<(string, string), ReferencedMapping>());
+    public static readonly ReferencedMappings None = new(new List<string>(), new List<string>(), new List<string>(), new Dictionary<(string, string), ReferencedMapping>());
 
     private readonly Dictionary<(string Source, string Destination), ReferencedMapping> _mappings;
 
-    private ReferencedMappings(List<string> classes, Dictionary<(string, string), ReferencedMapping> mappings)
+    private ReferencedMappings(List<string> classes, List<string> projectionClasses, List<string> contextClasses, Dictionary<(string, string), ReferencedMapping> mappings)
     {
         Classes = classes;
+        ProjectionClasses = projectionClasses;
+        ContextClasses = contextClasses;
         _mappings = mappings;
     }
 
     // Fully qualified, in assembly-name order so the generated dispatcher is deterministic.
     public IReadOnlyList<string> Classes { get; }
+
+    public IReadOnlyList<string> ProjectionClasses { get; }
+
+    public IReadOnlyList<string> ContextClasses { get; }
 
     public bool TryGet(string source, string destination, out ReferencedMapping mapping)
         => _mappings.TryGetValue((source, destination), out mapping!);
@@ -42,6 +48,8 @@ internal sealed class ReferencedMappings
     public static ReferencedMappings From(Compilation compilation)
     {
         var classes = new List<string>();
+        var projectionClasses = new List<string>();
+        var contextClasses = new List<string>();
         var mappings = new Dictionary<(string, string), ReferencedMapping>();
 
         foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols.OrderBy(a => a.Name, System.StringComparer.Ordinal))
@@ -57,18 +65,28 @@ internal sealed class ReferencedMappings
             var className = TypeModel.From(mappingsClass).FullyQualifiedName;
             classes.Add(className);
 
+            if (mappingsClass.GetMembers(GeneratorConstants.TryProjectToMethod).OfType<IMethodSymbol>().Any(m => m is { IsStatic: true, DeclaredAccessibility: Accessibility.Public }))
+            {
+                projectionClasses.Add(className);
+            }
+
+            if (mappingsClass.GetMembers(GeneratorConstants.TryMapWithContextMethod).OfType<IMethodSymbol>().Any(m => m is { IsStatic: true, DeclaredAccessibility: Accessibility.Public }))
+            {
+                contextClasses.Add(className);
+            }
+
             var methods = mappingsClass.GetMembers()
                 .OfType<IMethodSymbol>()
                 .Where(m => m is { IsExtensionMethod: true, DeclaredAccessibility: Accessibility.Public } &&
-                            m.Name.StartsWith("To", System.StringComparison.Ordinal) &&
-                            m.ReturnType is INamedTypeSymbol &&
-                            m.Name == "To" + m.ReturnType.Name)
+                            m.ReturnType is INamedTypeSymbol returnType &&
+                            !IsQueryable(returnType))
                 .ToList();
 
             foreach (var method in methods.Where(m => m.Parameters.Length == 1))
             {
                 var source = method.Parameters[0].Type;
                 var supportsUpdateInPlace = methods.Any(m =>
+                    m.Name == method.Name &&
                     m.Parameters.Length == 2 &&
                     SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, source) &&
                     SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, method.ReturnType));
@@ -77,11 +95,14 @@ internal sealed class ReferencedMappings
 
                 if (!mappings.ContainsKey(key))
                 {
-                    mappings[key] = new ReferencedMapping(className, supportsUpdateInPlace);
+                    mappings[key] = new ReferencedMapping(className, supportsUpdateInPlace, method.Name);
                 }
             }
         }
 
-        return classes.Count == 0 ? None : new ReferencedMappings(classes, mappings);
+        return classes.Count == 0 ? None : new ReferencedMappings(classes, projectionClasses, contextClasses, mappings);
     }
+
+    private static bool IsQueryable(INamedTypeSymbol type)
+        => type.OriginalDefinition.ToDisplayString() == "System.Linq.IQueryable<T>";
 }

@@ -8,7 +8,7 @@ namespace AnvilMap.Generator;
 internal static partial class MappingEmitter
 {
     private const string NoTwoArgOverloadCauses =
-        "its destination has init-only properties, is built through a constructor, or is a polymorphic [MapInclude] mapping";
+        "its destination has init-only properties, is built through a constructor, or is a polymorphic [MapInclude] mapping with a derived mapping that has none";
 
     // Runs after resolution because it needs the element/nested mapping's own finished model.
     private static List<MappingModel> ValidateInPlaceUpdates(List<MappingModel> mappings, Action<Diagnostic>? report)
@@ -45,6 +45,10 @@ internal static partial class MappingEmitter
                         Report(Diagnostics.MapCollectionKeyNotApplicable, mapping, property, reason, report);
                         validated = validated with { CollectionKey = null };
                     }
+                    else if (FindTarget(byPair, property.ElementSourceType!, property.ElementDestinationType!) is { UpdateInPlaceMayReplace: true })
+                    {
+                        validated = validated with { UpdateInPlaceMayReplace = true };
+                    }
                 }
 
                 if (property.UpdateNestedInPlace)
@@ -65,6 +69,10 @@ internal static partial class MappingEmitter
                     if (supportsUpdateInPlace != true)
                     {
                         validated = validated with { UpdateNestedInPlace = false };
+                    }
+                    else if (nested is { UpdateInPlaceMayReplace: true })
+                    {
+                        validated = validated with { UpdateInPlaceMayReplace = true };
                     }
                 }
 
@@ -97,7 +105,7 @@ internal static partial class MappingEmitter
         var sourceCollection = $"source.{property.SourcePropertyName}";
         var destinationCollection = $"destination.{property.DestinationPropertyName}";
         var elementType = property.ElementDestinationType!.FullyQualifiedName;
-        var toElement = $"To{property.ElementDestinationType.SimpleName}";
+        var toElement = $"{property.ElementMethodName}";
         var replacement = BuildValueExpression(property with { SourceIsNullable = false, CollectionKey = null }, useNullableReferenceTypes);
 
         using (property.SourceIsNullable && property.SkipNullSourcePaths is null ? writer.Block($"if ({sourceCollection} != null)") : writer.Block())
@@ -111,46 +119,18 @@ internal static partial class MappingEmitter
             writer.WriteLine("else");
             using (writer.Block())
             {
-                writer.WriteLine($"var existing = new global::System.Collections.Generic.Dictionary<{key.KeyType.FullyQualifiedName}, {elementType}>();");
-                writer.WriteLine($"foreach (var item in {destinationCollection})");
-                using (writer.Block())
+                if (key.MatchMethodName is not null)
                 {
-                    if (key.KeyNullable)
-                    {
-                        writer.WriteLine($"if (item.{key.DestinationElementKey} == null) continue;");
-                    }
-
-                    writer.WriteLine($"if (existing.ContainsKey(item.{key.DestinationElementKey}))");
-                    using (writer.Indent())
-                    {
-                        writer.WriteLine($"throw new global::System.InvalidOperationException(\"Duplicate key '\" + item.{key.DestinationElementKey} + \"' in destination collection '{property.DestinationPropertyName}'.\");");
-                    }
-
-                    writer.WriteLine($"existing.Add(item.{key.DestinationElementKey}, item);");
+                    EmitPredicateMatching(writer, property, key, sourceCollection, destinationCollection, elementType, toElement);
                 }
-
-                var nullGuard = key.KeyNullable ? $"item.{key.SourceElementKey} != null && " : "";
-
-                writer.WriteLine($"foreach (var item in {sourceCollection})");
-                using (writer.Block())
+                else
                 {
-                    writer.WriteLine($"if ({nullGuard}existing.TryGetValue(item.{key.SourceElementKey}, out var match))");
-                    using (writer.Block())
-                    {
-                        writer.WriteLine($"existing.Remove(item.{key.SourceElementKey});");
-                        writer.WriteLine($"item.{toElement}(match{ContextSuffix(property)});");
-                    }
-
-                    writer.WriteLine("else");
-                    using (writer.Block())
-                    {
-                        writer.WriteLine($"{destinationCollection}.Add(item.{toElement}({ContextOnly(property)}));");
-                    }
+                    EmitKeyMatching(writer, property, key, sourceCollection, destinationCollection, elementType, toElement);
                 }
 
                 if (key.RemoveUnmatched)
                 {
-                    writer.WriteLine("foreach (var stale in existing.Values)");
+                    writer.WriteLine($"foreach (var stale in {(key.MatchMethodName is null ? "existing.Values" : "existing")})");
                     using (writer.Indent())
                     {
                         writer.WriteLine($"{destinationCollection}.Remove(stale);");
@@ -160,11 +140,112 @@ internal static partial class MappingEmitter
         }
     }
 
+    private static void EmitKeyMatching(
+        CodeWriter writer,
+        PropertyMappingModel property,
+        CollectionKeyModel key,
+        string sourceCollection,
+        string destinationCollection,
+        string elementType,
+        string toElement)
+    {
+        var keyType = Composite(key.Parts.Select(p => p.KeyType.FullyQualifiedName));
+        var destinationKey = Composite(key.Parts.Select(p => $"item.{p.DestinationElementKey}"));
+        var sourceKey = Composite(key.Parts.Select(p => $"item.{p.SourceElementKey}"));
+        var nullableParts = key.Parts.Where(p => p.KeyNullable).ToList();
+
+        writer.WriteLine($"var existing = new global::System.Collections.Generic.Dictionary<{keyType}, {elementType}>();");
+        writer.WriteLine($"foreach (var item in {destinationCollection})");
+        using (writer.Block())
+        {
+            if (nullableParts.Count > 0)
+            {
+                writer.WriteLine($"if ({string.Join(" || ", nullableParts.Select(p => $"item.{p.DestinationElementKey} == null"))}) continue;");
+            }
+
+            writer.WriteLine($"if (existing.ContainsKey({destinationKey}))");
+            using (writer.Indent())
+            {
+                writer.WriteLine($"throw new global::System.InvalidOperationException(\"Duplicate key '\" + {destinationKey} + \"' in destination collection '{property.DestinationPropertyName}'.\");");
+            }
+
+            writer.WriteLine($"existing.Add({destinationKey}, item);");
+        }
+
+        var nullGuard = string.Concat(nullableParts.Select(p => $"item.{p.SourceElementKey} != null && "));
+
+        writer.WriteLine($"foreach (var item in {sourceCollection})");
+        using (writer.Block())
+        {
+            writer.WriteLine($"if ({nullGuard}existing.TryGetValue({sourceKey}, out var match))");
+            using (writer.Block())
+            {
+                writer.WriteLine($"existing.Remove({sourceKey});");
+                EmitMatchedUpdate(writer, property, destinationCollection, toElement);
+            }
+
+            writer.WriteLine("else");
+            using (writer.Block())
+            {
+                writer.WriteLine($"{destinationCollection}.Add(item.{toElement}({ContextOnly(property)}));");
+            }
+        }
+    }
+
+    private static void EmitPredicateMatching(
+        CodeWriter writer,
+        PropertyMappingModel property,
+        CollectionKeyModel key,
+        string sourceCollection,
+        string destinationCollection,
+        string elementType,
+        string toElement)
+    {
+        var matches = $"{key.MatchMethodHost!.FullyQualifiedName}.{key.MatchMethodName}(item, existing[candidateIndex]{(key.MatchAcceptsContext ? ", context" : "")})";
+
+        writer.WriteLine($"var existing = new global::System.Collections.Generic.List<{elementType}>({destinationCollection});");
+        writer.WriteLine($"foreach (var item in {sourceCollection})");
+        using (writer.Block())
+        {
+            writer.WriteLine("var matchIndex = -1;");
+            writer.WriteLine("for (var candidateIndex = 0; candidateIndex < existing.Count; candidateIndex++)");
+            using (writer.Block())
+            {
+                writer.WriteLine($"if ({matches})");
+                using (writer.Block())
+                {
+                    writer.WriteLine("matchIndex = candidateIndex;");
+                    writer.WriteLine("break;");
+                }
+            }
+
+            writer.WriteLine("if (matchIndex >= 0)");
+            using (writer.Block())
+            {
+                writer.WriteLine("var match = existing[matchIndex];");
+                writer.WriteLine("existing.RemoveAt(matchIndex);");
+                EmitMatchedUpdate(writer, property, destinationCollection, toElement);
+            }
+
+            writer.WriteLine("else");
+            using (writer.Block())
+            {
+                writer.WriteLine($"{destinationCollection}.Add(item.{toElement}({ContextOnly(property)}));");
+            }
+        }
+    }
+
+    private static string Composite(IEnumerable<string> parts)
+    {
+        var list = parts.ToList();
+        return list.Count == 1 ? list[0] : $"({string.Join(", ", list)})";
+    }
+
     private static void EmitNestedUpdateInPlace(CodeWriter writer, PropertyMappingModel property, bool useNullableReferenceTypes)
     {
         var sourceValue = $"source.{property.SourcePropertyName}";
         var destinationValue = $"destination.{property.DestinationPropertyName}";
-        var toNested = $"To{property.DestinationType.SimpleName}";
+        var toNested = $"{property.NestedMethodName}";
 
         if (property.SourceIsNullable && property.SkipNullSourcePaths is null)
         {
@@ -189,7 +270,26 @@ internal static partial class MappingEmitter
         writer.WriteLine("else");
         using (writer.Indent())
         {
-            writer.WriteLine($"{sourceValue}.{toNested}({destinationValue}{ContextSuffix(property)});");
+            writer.WriteLine(property.UpdateInPlaceMayReplace
+                ? $"{destinationValue} = {sourceValue}.{toNested}({destinationValue}{ContextSuffix(property)});"
+                : $"{sourceValue}.{toNested}({destinationValue}{ContextSuffix(property)});");
+        }
+    }
+
+    private static void EmitMatchedUpdate(CodeWriter writer, PropertyMappingModel property, string destinationCollection, string toElement)
+    {
+        if (!property.UpdateInPlaceMayReplace)
+        {
+            writer.WriteLine($"item.{toElement}(match{ContextSuffix(property)});");
+            return;
+        }
+
+        writer.WriteLine($"var updated = item.{toElement}(match{ContextSuffix(property)});");
+        writer.WriteLine("if (!object.ReferenceEquals(updated, match))");
+        using (writer.Block())
+        {
+            writer.WriteLine($"{destinationCollection}.Remove(match);");
+            writer.WriteLine($"{destinationCollection}.Add(updated);");
         }
     }
 }

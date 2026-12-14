@@ -77,7 +77,7 @@ internal static partial class MappingResolver
                 continue;
             }
 
-            results.Add(new PolymorphicIncludeModel(include.DerivedSourceType, include.DerivedDestinationType, passContext, InheritanceDepth(include.DerivedSourceSymbol)));
+            results.Add(new PolymorphicIncludeModel(include.DerivedSourceType, include.DerivedDestinationType, passContext, InheritanceDepth(include.DerivedSourceSymbol), derivedDeclaration.CustomMethodName, derivedDeclaration.ExplicitIncludes is { Count: > 0 }));
         }
 
         // Most-derived first: a switch arm for a base type placed earlier would subsume it (CS8510).
@@ -86,6 +86,11 @@ internal static partial class MappingResolver
 
     private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol ancestor)
     {
+        if (ancestor.TypeKind == TypeKind.Interface)
+        {
+            return type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, ancestor));
+        }
+
         for (var current = type.BaseType; current is not null; current = current.BaseType)
         {
             if (SymbolEqualityComparer.Default.Equals(current, ancestor))
@@ -99,7 +104,7 @@ internal static partial class MappingResolver
 
     private static int InheritanceDepth(INamedTypeSymbol type)
     {
-        var depth = 0;
+        var depth = type.AllInterfaces.Length;
 
         for (var current = type.BaseType; current is not null; current = current.BaseType)
         {

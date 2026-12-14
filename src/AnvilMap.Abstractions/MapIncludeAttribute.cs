@@ -17,10 +17,15 @@ namespace AnvilMap;
 /// <see cref="MapPropertyAttribute"/>/<see cref="MapConditionAttribute"/>/
 /// <see cref="MapUsingAttribute"/>/<see cref="MapDefaultAttribute"/> already use).
 ///
-/// A mapping carrying at least one <see cref="MapIncludeAttribute"/> does not generate a
-/// two-argument <c>To{Dest}(source, destination)</c> overload - there's no way to populate a
-/// caller-supplied base-typed instance as if it were a derived-typed instance instead. Its
-/// <c>ProjectTo{Dest}()</c> projection is a chain of type tests, one per derived pair. Combining
+/// The base source and destination may be interfaces or abstract classes. With an abstract or
+/// interface destination, a source whose runtime type matches no include throws
+/// <see cref="InvalidOperationException"/>, since there is nothing to construct.
+///
+/// The two-argument <c>To{Dest}(source, destination)</c> overload updates the existing destination
+/// through the derived mapping that matches the source's runtime type, as long as every derived
+/// mapping has a two-argument overload itself. When the destination's runtime type doesn't match,
+/// it throws, or with <c>OnTypeMismatch = TypeMismatchBehavior.Replace</c> returns a new instance of
+/// the right type. Its <c>ProjectTo{Dest}()</c> projection is a chain of type tests, one per derived pair. Combining
 /// <see cref="MapToAttribute.GenerateReverse"/> with <see cref="MapIncludeAttribute"/> isn't
 /// supported, since reversing a type-switch has no runtime-type signal to switch back on
 /// without a discriminator property.

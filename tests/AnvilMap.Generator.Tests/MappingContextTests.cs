@@ -217,7 +217,7 @@ public static class Scenario
     }
 
     [Fact]
-    public void ContextMapping_HasOnlyContextOverloads_AndIsLeftOutOfDispatcher()
+    public void ContextMapping_HasOnlyContextOverloads_AndIsDispatchedOnlyWithAContext()
     {
         var result = GeneratorTestHelper.Run(Prelude + @"
 [MapTo(typeof(Rule), Context = typeof(MapContext))]
@@ -245,7 +245,7 @@ public static class Scenario
         Assert.Contains("ToRule(this global::Sample.RuleDto source, global::Sample.MapContext context)", result.GeneratedSource);
         Assert.Contains("ToRule(this global::Sample.RuleDto source, global::Sample.Rule destination, global::Sample.MapContext context)", result.GeneratedSource);
         Assert.DoesNotContain("ToRule(this global::Sample.RuleDto source)", result.GeneratedSource);
-        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM035");
+        Assert.DoesNotContain(result.GeneratorDiagnostics, d => d.Id == "AM035");
         Assert.Equal("not dispatchable", (string)result.Assembly!.GetType("Sample.Scenario")!.GetMethod("Run")!.Invoke(null, null)!);
     }
 

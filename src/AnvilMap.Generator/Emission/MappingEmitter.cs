@@ -30,7 +30,8 @@ internal static partial class MappingEmitter
             // MappingResolver.TryMatchConstructor) can't be built at all - skipped rather than
             // emitting code that won't compile.
             if (!mapping.DestinationHasParameterlessConstructor &&
-                mapping.ConstructorParameterProperties is null)
+                mapping.ConstructorParameterProperties is null &&
+                !(mapping.DestinationIsAbstract && mapping.IsPolymorphic))
             {
                 report?.Invoke(Diagnostic.Create(
                     Diagnostics.NoParameterlessConstructor,
@@ -43,6 +44,8 @@ internal static partial class MappingEmitter
             validMappings.Add(mapping);
         }
 
+        validMappings = RemoveIncludesOfSkippedMappings(validMappings, report);
+        validMappings = ResolvePolymorphicUpdateInPlace(validMappings);
         validMappings = ValidateInPlaceUpdates(validMappings, report);
 
         // Keyed lookup for MappingEmitter.Projection.cs to inline a nested/element type's own
@@ -57,7 +60,8 @@ internal static partial class MappingEmitter
         // actual cycle instead of misreporting it as AM002.
         var mappingsWithOrphanedNestedReference = ReportOrphanedNestedMappings(validMappings, byPair, report);
 
-        var dispatchableMappings = ReportContextMappingsNotDispatchable(validMappings, report);
+        var dispatchableMappings = validMappings.Where(m => m.Context is null).ToList();
+        var contextMappings = validMappings.Where(m => m.Context is not null).ToList();
         var dispatchableByPair = dispatchableMappings.ToDictionary(m => (m.Source.FullyQualifiedName, m.Destination.FullyQualifiedName));
 
         ReportIneffectiveMaxDepth(validMappings, report);
@@ -94,7 +98,7 @@ internal static partial class MappingEmitter
         writer.WriteLine();
 
         bool emittedInterceptors;
-        var projectionFields = new List<(string Type, string Name)>();
+        var projectionFields = new List<ProjectionField>();
 
         // File-scoped namespace (`namespace X;`) needs C# 10 - always emit the braced form.
         using (writer.Block("namespace AnvilMap"))
@@ -124,10 +128,11 @@ internal static partial class MappingEmitter
                     // (not a pure Expression.New(ctor, args), e.g. a fully constructor-covered record)
                     // - only those need Expression.Bind trim protection.
                     var destinationTypesUsingBind = new HashSet<string>();
+                    var projectionFieldNames = AssignProjectionFieldNames(validMappings);
 
                     foreach (var mapping in validMappings)
                     {
-                        EmitProjection(writer, mapping, byPair, mappingsWithOrphanedNestedReference, projectionFieldInitializers, projectionFields, destinationTypesUsingBind, capabilities.UseNullableReferenceTypes, report);
+                        EmitProjection(writer, mapping, byPair, mappingsWithOrphanedNestedReference, projectionFieldNames, projectionFieldInitializers, projectionFields, destinationTypesUsingBind, capabilities.UseNullableReferenceTypes, report);
                     }
 
                     if (projectionFieldInitializers.Count > 0)
@@ -163,13 +168,19 @@ internal static partial class MappingEmitter
                         writer.WriteLine();
                     }
 
-                    EmitDispatchTables(writer, dispatchableMappings, capabilities);
+                    EmitDispatchTables(writer, dispatchableMappings, projectionFields, capabilities);
+
+                    if (contextMappings.Count > 0)
+                    {
+                        writer.WriteLine();
+                        EmitContextDispatchTables(writer, contextMappings, capabilities);
+                    }
                 }
 
                 writer.WriteLine();
             }
 
-            EmitGenericDispatcher(writer, validMappings.Count > 0 ? typeNames.MappingsClass : null, typeNames.ReferencedClasses, projectionFields, capabilities);
+            EmitGenericDispatcher(writer, validMappings.Count > 0 ? typeNames.MappingsClass : null, contextMappings.Count > 0, typeNames, projectionFields, capabilities);
             writer.WriteLine();
             EmitMapperService(writer);
 
@@ -194,6 +205,81 @@ internal static partial class MappingEmitter
         }
 
         return writer.Build();
+    }
+
+    private static List<MappingModel> RemoveIncludesOfSkippedMappings(List<MappingModel> mappings, Action<Diagnostic>? report)
+    {
+        var generated = new HashSet<(string, string)>(mappings.Select(m => (m.Source.FullyQualifiedName, m.Destination.FullyQualifiedName)));
+        var result = new List<MappingModel>(mappings.Count);
+
+        foreach (var mapping in mappings)
+        {
+            if (!mapping.IsPolymorphic)
+            {
+                result.Add(mapping);
+                continue;
+            }
+
+            var kept = new List<PolymorphicIncludeModel>(mapping.Includes!.Count);
+
+            foreach (var include in mapping.Includes!)
+            {
+                if (generated.Contains((include.DerivedSource.FullyQualifiedName, include.DerivedDestination.FullyQualifiedName)))
+                {
+                    kept.Add(include);
+                    continue;
+                }
+
+                report?.Invoke(Diagnostic.Create(
+                    Diagnostics.MapIncludeDerivedMappingSkipped,
+                    Location.None,
+                    include.DerivedSource.DisplayName,
+                    include.DerivedDestination.DisplayName,
+                    mapping.Source.DisplayName,
+                    mapping.Destination.DisplayName));
+            }
+
+            if (kept.Count == 0 && mapping.DestinationIsAbstract)
+            {
+                continue;
+            }
+
+            result.Add(kept.Count == mapping.Includes!.Count
+                ? mapping
+                : mapping with { Includes = kept.Count > 0 ? kept : null });
+        }
+
+        return result;
+    }
+
+    // A polymorphic two-arg overload delegates to each derived mapping's own, which may itself be
+    // polymorphic, so this settles bottom-up until nothing changes.
+    private static List<MappingModel> ResolvePolymorphicUpdateInPlace(List<MappingModel> mappings)
+    {
+        var byPair = mappings.ToDictionary(m => (m.Source.FullyQualifiedName, m.Destination.FullyQualifiedName));
+        bool changed;
+
+        do
+        {
+            changed = false;
+
+            foreach (var mapping in byPair.Values.Where(m => m.IsPolymorphic && !m.IncludesSupportUpdateInPlace).ToList())
+            {
+                var allDerivedSupport = mapping.Includes!.All(include =>
+                    byPair.TryGetValue((include.DerivedSource.FullyQualifiedName, include.DerivedDestination.FullyQualifiedName), out var derived) &&
+                    derived.SupportsUpdateInPlace);
+
+                if (allDerivedSupport)
+                {
+                    var updated = mapping with { IncludesSupportUpdateInPlace = true };
+                    byPair[(mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName)] = updated;
+                    changed = true;
+                }
+            }
+        }
+        while (changed);
+
+        return mappings.Select(m => byPair[(m.Source.FullyQualifiedName, m.Destination.FullyQualifiedName)]).ToList();
     }
 
     // Returns the (source, destination) key of every validMappings entry that has at least one
@@ -264,7 +350,7 @@ internal static partial class MappingEmitter
                 continue;
             }
 
-            string? reason = !mapping.SupportsUpdateInPlace
+            string? reason = !mapping.SupportsUpdateInPlace || mapping.IsPolymorphic
                 ? "the destination isn't built via plain mutable-property assignment (it has init-only properties, is constructed through a matched constructor, or is a polymorphic [MapInclude] mapping), which the depth-guard mechanism doesn't support"
                 : !mapping.Properties.Any(p => IsSelfRecursive(p, mapping))
                     ? "no property on this mapping is actually self-recursive (maps back to this same source/destination pair), so there's nothing to guard against"

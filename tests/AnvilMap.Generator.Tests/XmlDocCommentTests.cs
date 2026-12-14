@@ -68,7 +68,7 @@ public sealed class UserDto
         var result = GeneratorTestHelper.Run(Source);
 
         Assert.NotNull(result.GeneratedSource);
-        Assert.Equal(3, CountOccurrences(result.GeneratedSource!, "/// <inheritdoc/>"));
+        Assert.Equal(6, CountOccurrences(result.GeneratedSource!, "/// <inheritdoc/>"));
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
     }
 

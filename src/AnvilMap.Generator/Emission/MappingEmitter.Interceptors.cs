@@ -88,7 +88,7 @@ internal static partial class MappingEmitter
                     writer.WriteLine($"public static {destinationTypeName} {methodName}({sourceTypeName} source, {destinationTypeName} destination)");
                     using (writer.Indent())
                     {
-                        writer.WriteLine($"=> source.To{destinationSimpleName}(destination);");
+                        writer.WriteLine($"=> source.{mapping.MethodName}(destination);");
                     }
                 }
                 else
@@ -96,7 +96,7 @@ internal static partial class MappingEmitter
                     writer.WriteLine($"public static {destinationTypeName} {methodName}({sourceTypeName} source)");
                     using (writer.Indent())
                     {
-                        writer.WriteLine($"=> source.To{destinationSimpleName}();");
+                        writer.WriteLine($"=> source.{mapping.MethodName}();");
                     }
                 }
 

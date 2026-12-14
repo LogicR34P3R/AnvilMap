@@ -6,6 +6,69 @@ All notable changes to this project are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- `MethodName` and `ReverseMethodName` on `[MapTo]`, `[MapFrom]` and `[MapBetween]`, to name the
+  generated `To{Dest}()` method (and its `Project{MethodName}()` projection) when one source maps
+  to two destinations with the same type name.
+- `ProjectedTo<TDestination>()` on `IQueryable` and `IMapper`: the generated SQL projection picked
+  by the query's element type, for generic code (e.g. CQRS query handlers) that only knows the
+  view model type. Covers referenced projects' mappings too. AOT-safe: a lookup table of the
+  generated projections, no reflection.
+- Composite keys for `[MapCollectionKey]`: pass arrays of source and destination key properties to
+  match items on several properties at once.
+- `[MapCollectionKey(..., MatchUsing = nameof(Method))]`, matching items with a `static bool`
+  method (optionally taking the mapping context) for comparisons that aren't plain key equality.
+- `[MapInclude]` accepts an interface or abstract class as the base source or destination. With an
+  abstract destination, a source that matches no include throws `InvalidOperationException`.
+- A polymorphic `[MapInclude]` mapping now gets the two-argument `To{Dest}(source, destination)`
+  overload, updating the existing instance through the derived mapping for the source's runtime
+  type. When the existing instance has the wrong runtime type it throws by default;
+  `OnTypeMismatch = TypeMismatchBehavior.Replace` returns a new instance instead, which keyed
+  collection updates and `UpdateNestedInPlace` put in place of the old one.
+- `IMapper.Map<TDestination>(source, context)` and `IMapper.Map(source, destination, context)`, so
+  mappings declared with a `Context` are reachable through `IMapper` and the generic dispatcher.
+  Mappings without a `Context` ignore it.
+- Null-safe flattening: a flattened path (`CustomerAddressCity`) or dotted `[MapProperty]` path
+  can now go through nullable references (`Customer? Customer`). Each is checked for null first,
+  falling back to the `[MapDefault]` value or `default`, in both the in-memory mapper and the
+  projection. Previously such a property wasn't mapped (`AM001`/`AM021`). A `Nullable<T>` struct
+  along the way still isn't supported.
+- `AM041` (invalid method name), `AM042` (two mappings from one source generate the same method
+  name, reported instead of a `CS0111` compile error) and `AM043` (`ReverseMethodName` without
+  `GenerateReverse`).
+
+### Changed
+
+- **Breaking:** `IMapper` has new members: `ProjectedTo<TDestination>(IQueryable)` and the two
+  context overloads of `Map`. Code that only calls `IMapper` is unaffected; your own `IMapper`
+  implementations (e.g. hand-written test fakes) need to add them. The generated
+  `AnvilMapService` implements them.
+- `AM035` (context mapping not reachable through `IMapper`) is no longer reported, since it now is.
+- `AM027` is only reported when a derived mapping (or the base) has no two-argument overload to
+  delegate to.
+- A polymorphic mapping to an abstract destination without a matching include used to emit
+  `new Abstract()`, which didn't compile; an abstract destination without any `[MapInclude]` is now
+  skipped with `AM006`.
+- **Breaking:** `MapCollectionKeyAttribute.SourceElementKey` and `DestinationElementKey` are
+  replaced by the `SourceElementKeys` and `DestinationElementKeys` arrays. Only code that reads
+  these properties back through reflection is affected; attribute usages compile unchanged.
+
+### Fixed
+
+- A `[MapInclude]` whose derived mapping wasn't generated (e.g. skipped with `AM006`) no longer
+  produces a call to a method that doesn't exist (`CS1061`); the include is dropped and reported as
+  `AM044`.
+- An abstract or interface base destination with `[MapInclude]` no longer reports `AM001`/`AM003`
+  for its own properties, since it's never constructed; each derived mapping still reports its own.
+- A nullable nested source property (e.g. `Address? MailingAddress`) now projects to `null` when it
+  is `null`, like the in-memory mapper. Previously the SQL projection returned an object with
+  empty properties, and LINQ-to-objects threw `NullReferenceException`. Found by the new SQL
+  Server test suite.
+- Projection fields no longer collide when two mappings share source and destination type names
+  across namespaces (e.g. `GenerateReverse` between `Domain.Step` and `Data.Step`). Those fields
+  now get namespace-qualified names; all others keep their existing names.
+
 ## [2.0.1] - 2026-12-13
 
 Maintenance release with no behavior changes to the generated code or the public API.

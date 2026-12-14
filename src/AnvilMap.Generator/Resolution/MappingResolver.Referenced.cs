@@ -21,9 +21,13 @@ internal static partial class MappingResolver
                 continue;
             }
 
-            if (graph.FindReferenced(calledSource.FullyQualifiedName, calledDestination.FullyQualifiedName) is { } referenced)
+            if (graph.TryGetMapping(calledSource.FullyQualifiedName, calledDestination.FullyQualifiedName, out var declaration))
             {
-                properties[i] = property with { ReferencedMapping = referenced };
+                properties[i] = property with { CalledMethodName = declaration.CustomMethodName };
+            }
+            else if (graph.FindReferenced(calledSource.FullyQualifiedName, calledDestination.FullyQualifiedName) is { } referenced)
+            {
+                properties[i] = property with { ReferencedMapping = referenced, CalledMethodName = referenced.MethodName };
             }
         }
     }

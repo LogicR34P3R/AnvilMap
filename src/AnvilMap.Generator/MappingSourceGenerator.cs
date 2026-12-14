@@ -102,6 +102,8 @@ public sealed class MappingSourceGenerator : IIncrementalGenerator
                 graph.Add(declaration, spc.ReportDiagnostic);
             }
 
+            graph.RemoveMethodNameConflicts(spc.ReportDiagnostic);
+
             // [MapIgnore] correctness checks that need every declaration targeting a given
             // destination at once (a stale/typo'd source type, or a redundant combination) -
             // run once per destination here, rather than once per declaration inside
@@ -163,7 +165,9 @@ public sealed class MappingSourceGenerator : IIncrementalGenerator
 
             var typeNames = new GeneratedTypeNames(
                 ReferencedMappings.MappingsClassName(compilation.AssemblyName),
-                referenced.Classes);
+                referenced.Classes,
+                referenced.ProjectionClasses,
+                referenced.ContextClasses);
 
             // Stage 4 - emission: one generated file for the whole compilation.
             var source = MappingEmitter.Emit(models, capabilities, interceptedCallSites, typeNames, spc.ReportDiagnostic);

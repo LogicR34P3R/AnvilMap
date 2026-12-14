@@ -20,10 +20,26 @@ internal sealed record MappingModel(
     int MaxDepth = 0,
     IReadOnlyList<string>? ConstructorParameterProperties = null,
     IReadOnlyList<PolymorphicIncludeModel>? Includes = null,
-    TypeModel? Context = null)
+    TypeModel? Context = null,
+    string? CustomMethodName = null,
+    bool DestinationIsAbstract = false,
+    bool ReplaceOnTypeMismatch = false,
+    bool IncludesSupportUpdateInPlace = false)
 {
-    public bool SupportsUpdateInPlace =>
+    public string MethodName => CustomMethodName ?? "To" + Destination.SimpleName;
+
+    public string ProjectionMethodName => "Project" + MethodName;
+
+    public bool IsPolymorphic => Includes is { Count: > 0 };
+
+    public bool BaseSupportsUpdateInPlace =>
         ConstructorParameterProperties is not { Count: > 0 } &&
-        Includes is not { Count: > 0 } &&
         !Properties.Any(p => p.DestinationIsInitOnly);
+
+    public bool SupportsUpdateInPlace =>
+        IsPolymorphic
+            ? IncludesSupportUpdateInPlace && (DestinationIsAbstract || BaseSupportsUpdateInPlace)
+            : BaseSupportsUpdateInPlace;
+
+    public bool UpdateInPlaceMayReplace => IsPolymorphic && ReplaceOnTypeMismatch;
 }

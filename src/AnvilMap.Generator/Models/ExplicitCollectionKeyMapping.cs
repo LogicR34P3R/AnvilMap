@@ -1,7 +1,28 @@
+using System.Collections.Generic;
+using System.Linq;
+
 namespace AnvilMap.Generator;
 
 internal sealed record ExplicitCollectionKeyMapping(
     string DestinationProperty,
-    string SourceElementKey,
-    string DestinationElementKey,
-    bool RemoveUnmatched);
+    IReadOnlyList<string> SourceElementKeys,
+    IReadOnlyList<string> DestinationElementKeys,
+    bool RemoveUnmatched,
+    string? MatchUsing = null)
+{
+    public bool Equals(ExplicitCollectionKeyMapping? other) =>
+        other is not null
+        && DestinationProperty == other.DestinationProperty
+        && RemoveUnmatched == other.RemoveUnmatched
+        && MatchUsing == other.MatchUsing
+        && SourceElementKeys.SequenceEqual(other.SourceElementKeys)
+        && DestinationElementKeys.SequenceEqual(other.DestinationElementKeys);
+
+    public override int GetHashCode() =>
+        HashCombine.Combine(
+            DestinationProperty,
+            RemoveUnmatched,
+            MatchUsing,
+            HashCombine.CombineSequence(SourceElementKeys),
+            HashCombine.CombineSequence(DestinationElementKeys));
+}

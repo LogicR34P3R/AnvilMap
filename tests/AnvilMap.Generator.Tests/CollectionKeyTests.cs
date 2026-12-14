@@ -355,6 +355,292 @@ public sealed class Dialplan { public string Name { get; init; } = """"; public 
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains("itself has no two-argument overload"));
     }
 
+    private const string StepTypes = @"
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AnvilMap;
+
+namespace Sample;
+
+[MapTo(typeof(Step))]
+public sealed class StepDto
+{
+    public int TenantId { get; set; }
+    public string? Code { get; set; }
+    public string Label { get; set; } = """";
+}
+
+public sealed class Step
+{
+    public int TenantId { get; set; }
+    public string? Code { get; set; }
+    public string Label { get; set; } = """";
+}
+
+public sealed class Plan { public List<Step> Steps { get; set; } = new(); }
+";
+
+    private const string DescribeSteps = @"
+    private static string Describe(Plan plan, Step kept)
+        => string.Join("","", plan.Steps.Select(s => $""{s.TenantId}/{s.Code ?? ""null""}:{s.Label}:{ReferenceEquals(s, kept)}""));
+";
+
+    [Fact]
+    public void CompositeKey_MatchesOnEveryKeyPart()
+    {
+        var output = Run(StepTypes + @"
+[MapTo(typeof(Plan))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), new[] { nameof(StepDto.TenantId), nameof(StepDto.Code) }, new[] { nameof(Step.TenantId), nameof(Step.Code) })]
+public sealed class PlanDto { public List<StepDto> Steps { get; set; } = new(); }
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var kept = new Step { TenantId = 1, Code = ""a"", Label = ""old"" };
+        var plan = new Plan { Steps = { kept, new Step { TenantId = 2, Code = ""a"", Label = ""stale"" } } };
+        var dto = new PlanDto { Steps = { new StepDto { TenantId = 1, Code = ""a"", Label = ""new"" }, new StepDto { TenantId = 3, Code = ""a"", Label = ""added"" } } };
+
+        dto.ToPlan(plan);
+
+        return Describe(plan, kept);
+    }
+" + DescribeSteps + @"
+}
+");
+
+        Assert.Equal("1/a:new:True,3/a:added:False", output);
+    }
+
+    [Fact]
+    public void CompositeKey_WithANullPart_NeverMatches()
+    {
+        var output = Run(StepTypes + @"
+[MapTo(typeof(Plan))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), new[] { nameof(StepDto.TenantId), nameof(StepDto.Code) }, new[] { nameof(Step.TenantId), nameof(Step.Code) }, OnUnmatched = UnmatchedItemBehavior.Keep)]
+public sealed class PlanDto { public List<StepDto> Steps { get; set; } = new(); }
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var kept = new Step { TenantId = 1, Code = null, Label = ""orphan"" };
+        var plan = new Plan { Steps = { kept } };
+        var dto = new PlanDto { Steps = { new StepDto { TenantId = 1, Code = null, Label = ""fresh"" } } };
+
+        dto.ToPlan(plan);
+
+        return Describe(plan, kept);
+    }
+" + DescribeSteps + @"
+}
+");
+
+        Assert.Equal("1/null:orphan:True,1/null:fresh:False", output);
+    }
+
+    [Fact]
+    public void CompositeKey_DuplicateInDestination_ThrowsWithTheWholeKey()
+    {
+        var output = Run(StepTypes + @"
+[MapTo(typeof(Plan))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), new[] { nameof(StepDto.TenantId), nameof(StepDto.Code) }, new[] { nameof(Step.TenantId), nameof(Step.Code) })]
+public sealed class PlanDto { public List<StepDto> Steps { get; set; } = new(); }
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var plan = new Plan { Steps = { new Step { TenantId = 1, Code = ""a"" }, new Step { TenantId = 1, Code = ""a"" } } };
+        try
+        {
+            new PlanDto().ToPlan(plan);
+            return ""no exception"";
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex.Message;
+        }
+    }
+}
+");
+
+        Assert.Contains("Duplicate key '(1, a)'", output);
+    }
+
+    [Theory]
+    [InlineData("new[] { \"TenantId\", \"Code\" }, new[] { \"TenantId\" }", "2 source key properties but 1 destination")]
+    [InlineData("new[] { \"TenantId\", \"Missing\" }, new[] { \"TenantId\", \"Code\" }", "has no readable property 'Missing'")]
+    [InlineData("new[] { \"TenantId\", \"Label\" }, new[] { \"TenantId\", \"TenantId\" }", "isn't implicitly convertible")]
+    public void CompositeKey_InvalidKeys_ReportAM031(string keys, string expectedReason)
+    {
+        var result = Generate(StepTypes + $@"
+[MapTo(typeof(Plan))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), {keys})]
+public sealed class PlanDto {{ public List<StepDto> Steps {{ get; set; }} = new(); }}
+");
+
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains(expectedReason));
+    }
+
+    [Fact]
+    public void MatchUsing_MatchesWithTheMethod_EachDestinationItemAtMostOnce()
+    {
+        var output = Run(StepTypes + @"
+[MapTo(typeof(Plan))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), MatchUsing = nameof(IsSameStep))]
+public sealed class PlanDto
+{
+    public List<StepDto> Steps { get; set; } = new();
+
+    internal static bool IsSameStep(StepDto source, Step existing)
+        => string.Equals(source.Code, existing.Code, StringComparison.OrdinalIgnoreCase);
+}
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var kept = new Step { TenantId = 1, Code = ""ABC"", Label = ""old"" };
+        var plan = new Plan { Steps = { kept, new Step { Code = ""gone"", Label = ""stale"" } } };
+        var dto = new PlanDto
+        {
+            Steps =
+            {
+                new StepDto { TenantId = 1, Code = ""abc"", Label = ""new"" },
+                new StepDto { TenantId = 2, Code = ""Abc"", Label = ""second"" },
+            }
+        };
+
+        dto.ToPlan(plan);
+
+        return Describe(plan, kept);
+    }
+" + DescribeSteps + @"
+}
+");
+
+        Assert.Equal("1/abc:new:True,2/Abc:second:False", output);
+    }
+
+    [Fact]
+    public void MatchUsing_CanTakeTheMappingContext_AndKeepUnmatched()
+    {
+        var output = Run(StepTypes + @"
+public sealed class Ctx { public int Tenant { get; set; } }
+
+[MapTo(typeof(Plan), Context = typeof(Ctx))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), MatchUsing = nameof(IsSameStep), OnUnmatched = UnmatchedItemBehavior.Keep)]
+public sealed class PlanDto
+{
+    public List<StepDto> Steps { get; set; } = new();
+
+    internal static bool IsSameStep(StepDto source, Step existing, Ctx context)
+        => existing.TenantId == context.Tenant && source.Code == existing.Code;
+}
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var kept = new Step { TenantId = 7, Code = ""a"", Label = ""old"" };
+        var plan = new Plan { Steps = { kept, new Step { TenantId = 8, Code = ""a"", Label = ""other tenant"" } } };
+        var dto = new PlanDto { Steps = { new StepDto { TenantId = 7, Code = ""a"", Label = ""new"" } } };
+
+        dto.ToPlan(plan, new Ctx { Tenant = 7 });
+
+        return Describe(plan, kept);
+    }
+" + DescribeSteps + @"
+}
+");
+
+        Assert.Equal("7/a:new:True,8/a:other tenant:False", output);
+    }
+
+    [Fact]
+    public void MatchUsing_OnAConfigurationClass_IsLookedUpThere()
+    {
+        var output = Run(StepTypes + @"
+public sealed class PlanDto { public List<StepDto> Steps { get; set; } = new(); }
+
+[MapBetween(typeof(PlanDto), typeof(Plan))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), MatchUsing = nameof(IsSameStep))]
+internal static class PlanMap
+{
+    internal static bool IsSameStep(StepDto source, Step existing) => source.TenantId == existing.TenantId;
+}
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var kept = new Step { TenantId = 1, Label = ""old"" };
+        var plan = new Plan { Steps = { kept } };
+        new PlanDto { Steps = { new StepDto { TenantId = 1, Code = ""x"", Label = ""new"" } } }.ToPlan(plan);
+        return Describe(plan, kept);
+    }
+" + DescribeSteps + @"
+}
+");
+
+        Assert.Equal("1/x:new:True", output);
+    }
+
+    [Theory]
+    [InlineData("MatchUsing = \"Missing\"", "no static bool method 'Missing(Sample.StepDto, Sample.Step)'")]
+    [InlineData("MatchUsing = nameof(WrongSignature)", "no static bool method 'WrongSignature")]
+    [InlineData("OnUnmatched = UnmatchedItemBehavior.Keep", "names no key properties and no MatchUsing method")]
+    public void MatchUsing_Invalid_ReportsAM031(string arguments, string expectedReason)
+    {
+        var result = Generate(StepTypes + $@"
+[MapTo(typeof(Plan))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), {arguments})]
+public sealed class PlanDto
+{{
+    public List<StepDto> Steps {{ get; set; }} = new();
+    internal static bool WrongSignature(StepDto source) => true;
+}}
+");
+
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains(expectedReason));
+        Assert.Empty(result.CompilationDiagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
+    }
+
+    [Fact]
+    public void MatchUsing_TogetherWithKeys_ReportsAM031()
+    {
+        var result = Generate(StepTypes + @"
+[MapTo(typeof(Plan))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), nameof(StepDto.Code), nameof(Step.Code), MatchUsing = nameof(IsSameStep))]
+public sealed class PlanDto
+{
+    public List<StepDto> Steps { get; set; } = new();
+    internal static bool IsSameStep(StepDto source, Step existing) => true;
+}
+");
+
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains("both key properties and MatchUsing"));
+    }
+
+    [Fact]
+    public void MatchUsing_PrivateMethod_ReportsAM038()
+    {
+        var result = Generate(StepTypes + @"
+[MapTo(typeof(Plan))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), MatchUsing = nameof(IsSameStep))]
+public sealed class PlanDto
+{
+    public List<StepDto> Steps { get; set; } = new();
+    private static bool IsSameStep(StepDto source, Step existing) => true;
+}
+");
+
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM038" && d.GetMessage().Contains("IsSameStep"));
+        Assert.Empty(result.CompilationDiagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
+    }
+
     [Fact]
     public void IgnoredProperty_ReportsAM012_AndDuplicateKey_ReportsAM017()
     {
