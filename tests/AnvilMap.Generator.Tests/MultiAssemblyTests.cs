@@ -128,20 +128,81 @@ public class MultiAssemblyTests
     }
 
     [Fact]
-    public void Projection_LeavesOutAReferencedNestedMapping_WithAM040()
+    public void Projection_InlinesReferencedNestedAndElementProjections()
+    {
+        var (libA, libB) = BuildPair("""
+            using System.Collections.Generic;
+            using System.Linq;
+            using AnvilMap;
+            using LibA;
+            namespace LibB;
+            [MapTo(typeof(UserDto))]
+            public sealed class User
+            {
+                public string Name { get; set; } = "";
+                public Address HomeAddress { get; set; } = new();
+                public Address? MailingAddress { get; set; }
+                public List<Address> Others { get; set; } = new();
+            }
+            public sealed class UserDto
+            {
+                public string Name { get; set; } = "";
+                public AddressDto HomeAddress { get; set; } = new();
+                public AddressDto? MailingAddress { get; set; }
+                public List<AddressDto> Others { get; set; } = new();
+            }
+            public static class Calls
+            {
+                public static object Invoke(Address a)
+                {
+                    var users = new[]
+                    {
+                        new User { Name = "x", HomeAddress = a, MailingAddress = a, Others = { a, a } },
+                        new User { Name = "y", HomeAddress = a },
+                    };
+                    var projected = users.AsQueryable().ProjectToUserDto().ToList();
+                    var text = string.Join(",", projected.Select(d => $"{d.Name}:{d.HomeAddress.City}/{d.MailingAddress?.City ?? "null"}/{string.Join("+", d.Others.Select(o => o.City))}"));
+                    return text + "|" + GeneratedMappings_LibB.UserToUserDtoProjection;
+                }
+            }
+            """);
+
+        AssertNoCompileErrors(libB.Compilation);
+        AssertNoGeneratedWarnings(libB.Compilation);
+        Assert.DoesNotContain(libB.GeneratorDiagnostics, d => d.Id == "AM040");
+        Assert.Contains("HomeAddress = InlineReferencedProjection(global::AnvilMap.GeneratedMappings_LibA.AddressToAddressDtoProjection, source.HomeAddress)", libB.GeneratedSource);
+        Assert.Contains("UserToUserDtoProjection = ExpandReferencedProjections<global::LibB.User, global::LibB.UserDto>(source => ", libB.GeneratedSource);
+
+        var result = (string)Invoke(libA.Image, libB.Compilation)!;
+        var (values, expression) = (result.Split('|')[0], result.Split('|')[1]);
+        Assert.Equal("x:rome/rome/rome+rome,y:rome/null/", values);
+        Assert.DoesNotContain("InlineReferencedProjection", expression);
+        Assert.Contains("HomeAddress = new AddressDto() {City = source.HomeAddress.City}", expression);
+    }
+
+    [Fact]
+    public void Projection_LeavesOutAReferencedMappingWithoutAProjection_WithAM040()
     {
         var (_, libB) = BuildPair("""
             using AnvilMap;
             using LibA;
             namespace LibB;
-            [MapTo(typeof(UserDto))]
-            public sealed class User { public string Name { get; set; } = ""; public Address HomeAddress { get; set; } = new(); }
-            public sealed class UserDto { public string Name { get; set; } = ""; public AddressDto HomeAddress { get; set; } = new(); }
+            [MapTo(typeof(HolderDto))]
+            public sealed class Holder { public string Name { get; set; } = ""; public Node Root { get; set; } = new(); }
+            public sealed class HolderDto { public string Name { get; set; } = ""; public NodeDto Root { get; set; } = new(); }
+            """, libASource: LibASource + """
+
+            [MapTo(typeof(NodeDto))]
+            public sealed class Node { public string Name { get; set; } = ""; public Node? Parent { get; set; } }
+            public sealed class NodeDto { public string Name { get; set; } = ""; public NodeDto? Parent { get; set; } }
             """);
 
         AssertNoCompileErrors(libB.Compilation);
-        Assert.Contains(libB.GeneratorDiagnostics, d => d.Id == "AM040" && d.GetMessage().Contains("HomeAddress") && d.GetMessage().Contains("GeneratedMappings_LibA"));
-        Assert.Contains("new global::LibB.UserDto { Name = source.Name }", libB.GeneratedSource);
+        var gap = Assert.Single(libB.GeneratorDiagnostics, d => d.Id == "AM040");
+        Assert.Contains("'Root'", gap.GetMessage());
+        Assert.Contains("GeneratedMappings_LibA", gap.GetMessage());
+        Assert.Contains("new global::LibB.HolderDto { Name = source.Name }", libB.GeneratedSource);
+        Assert.DoesNotContain("ExpandReferencedProjections", libB.GeneratedSource);
     }
 
     [Fact]
@@ -343,6 +404,14 @@ public class MultiAssemblyTests
 
     private static object? Read(object? instance, string property)
         => instance!.GetType().GetProperty(property)!.GetValue(instance);
+
+    private static void AssertNoGeneratedWarnings(Compilation compilation)
+    {
+        var warnings = compilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Warning && d.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true)
+            .ToList();
+        Assert.True(warnings.Count == 0, string.Join("\n", warnings));
+    }
 
     private static void AssertNoCompileErrors(Compilation compilation)
     {

@@ -34,6 +34,11 @@ All notable changes to this project are documented here. Format based on
   falling back to the `[MapDefault]` value or `default`, in both the in-memory mapper and the
   projection. Previously such a property wasn't mapped (`AM001`/`AM021`). A `Nullable<T>` struct
   along the way still isn't supported.
+- SQL projections include nested properties and collection elements that use a mapping from a
+  referenced project. The referenced projection expression is spliced into this project's
+  projection when it's first used, so the query provider sees one expression. Previously such a
+  property was left out with `AM040`, which is now only reported when the referenced mapping has
+  no projection of its own.
 - `StrictProjection` on `[MapTo]`, `[MapFrom]` and `[MapBetween]`, and the project-wide
   `<AnvilMapStrictProjection>true</AnvilMapStrictProjection>` MSBuild property. A property left out
   of a strict mapping's SQL projection is reported as the error `AM045`, and a projection that

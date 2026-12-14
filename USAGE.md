@@ -1169,7 +1169,7 @@ easy to miss:
 - an automatic `enum` → `string` conversion for a `[Flags]` enum or one whose members share a value (`AM022`);
 - an `ImmutableArray<T>`/`ObservableCollection<T>` destination (`AM023`);
 - a `[MapUsing]` converter that takes the mapping context (`AM034`);
-- a nested mapping from a referenced project (`AM040`).
+- a nested mapping from a referenced project that has no projection itself (`AM040`).
 
 When the projection can't be generated at all, that's `AM002` (cyclic graph) or `AM028`
 (polymorphic mapping).
@@ -1267,7 +1267,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM037 | Warning | A `[MapCondition]` sets `IncludeInProjection`, but its method takes the destination or the mapping context, or its body can't be inlined — the property is left out of the projection (`AM005`). |
 | AM038 | Error | A `[MapUsing]` or `[MapCondition]` method, or a type containing it, is `private` or `protected`, so generated code can't call it — the property is skipped. Make it `internal` or `public`. |
 | AM039 | Warning | A `[MapIgnoreProperty]` names a property the destination doesn't have. |
-| AM040 | Info | A nested or element property uses a mapping generated in a referenced project, so it was left out of the SQL projection (the imperative mapper still maps it). |
+| AM040 | Info | A nested or element property uses a mapping from a referenced project that has no SQL projection of its own (e.g. `AM002` there), so it was left out of this projection too. The imperative mapper still maps it. |
 | AM041 | Error | A `MethodName` or `ReverseMethodName` isn't a valid C# identifier. The default `To{Dest}` name is used instead. |
 | AM042 | Error | Two mappings from the same source type would generate the same method name, e.g. two destinations named `Step` in different namespaces. The second one is skipped; set `MethodName` on one of them. |
 | AM043 | Warning | `ReverseMethodName` is set without `GenerateReverse`, so it has no effect. |
@@ -1311,10 +1311,12 @@ mappings in several projects, for example a domain library and the web app that 
   `User.HomeAddress → UserDto.HomeAddress` and `List<Address> → List<AddressDto>` by calling the
   library's generated method. `UpdateNestedInPlace` and `[MapCollectionKey]` work too, when the
   library's mapping has a two-argument overload.
-- **But not in SQL projections, yet.** The library's mapping is compiled code, so its property
-  list can't be inlined into the app's `ProjectTo{Dest}()`. The property is left out of the
-  projection and reported as `AM040` (Info). If you need it in the projection, declare that
-  mapping in the project that does the projecting.
+- **SQL projections include them too.** The library exposes each projection as an expression, and
+  the app's `ProjectTo{Dest}()` splices it in where the nested property or element is, so the
+  query provider sees one expression, as if the mapping were declared in the app. This happens
+  once, when the app's projection is first used. The exception is a library mapping that has no
+  projection of its own (e.g. a cyclic graph, `AM002`): that property is left out of the app's
+  projection and reported as `AM040` (Info).
 - **The dispatcher, `IMapper` and `AddAnvilMap()` in a project cover its own mappings and those
   of every project it references**, so register `IMapper` once in the composition root. A project
   that references mapping projects but declares none of its own still gets a dispatcher and

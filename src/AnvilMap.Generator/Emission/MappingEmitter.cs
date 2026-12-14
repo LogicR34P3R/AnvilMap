@@ -169,6 +169,11 @@ internal static partial class MappingEmitter
                         }
 
                         writer.WriteLine();
+
+                        if (projectionFieldInitializers.Any(i => i.Contains(InlineReferencedProjectionMethod)))
+                        {
+                            EmitReferencedProjectionExpander(writer, typeNames.MappingsClass);
+                        }
                     }
 
                     EmitDispatchTables(writer, dispatchableMappings, projectionFields, capabilities);

@@ -313,8 +313,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor ReferencedMappingExcludedFromProjection = new(
         id: "AM040",
-        title: "Property excluded from SQL projection because its mapping is in a referenced project",
-        messageFormat: "Property '{0}' on '{1}' -> '{2}' uses a mapping generated in a referenced project ('{3}'), so it's left out of the SQL projection: that mapping's properties can't be inlined from here. The imperative mapper still maps it.",
+        title: "Property excluded from SQL projection because its referenced mapping has no projection",
+        messageFormat: "Property '{0}' on '{1}' -> '{2}' uses a mapping from a referenced project ('{3}') that has no SQL projection of its own, so it's left out of this SQL projection too. The imperative mapper still maps it.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
