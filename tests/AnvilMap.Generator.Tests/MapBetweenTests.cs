@@ -21,7 +21,7 @@ namespace Sample;
 public sealed class Address { public string City { get; set; } = """"; }
 public sealed class AddressDto { public string City { get; set; } = """"; }
 
-public sealed class Dialplan
+public sealed class Board
 {
     public int OwnerId { get; set; }
     public string Name { get; set; } = """";
@@ -31,7 +31,7 @@ public sealed class Dialplan
     public Address Address { get; set; } = new();
 }
 
-public sealed class DialplanDto
+public sealed class BoardDto
 {
     public string Owner { get; set; } = """";
     public string Label { get; set; } = """";
@@ -46,23 +46,23 @@ public sealed class DialplanDto
     public void ConfigurationClass_MapsTypesThatCarryNoAttributes()
     {
         var output = Run(PlainTypes + @"
-public static class DialplanMappings
+public static class BoardMappings
 {
     [MapBetween(typeof(Address), typeof(AddressDto))]
     internal static class AddressMap { }
 
-    [MapBetween(typeof(Dialplan), typeof(DialplanDto))]
-    [MapProperty(typeof(DialplanDto), nameof(Dialplan.Name), nameof(DialplanDto.Label))]
-    [MapUsing(typeof(DialplanDto), nameof(DialplanDto.Owner), nameof(ResolveOwner))]
-    [MapUsing(typeof(DialplanDto), nameof(DialplanDto.Status), nameof(ToStatus))]
-    [MapCondition(typeof(DialplanDto), nameof(DialplanDto.Status), nameof(IsUnlocked))]
-    [MapDefault(typeof(DialplanDto), nameof(DialplanDto.Note), ""none"")]
-    [MapIgnoreProperty(typeof(DialplanDto), nameof(DialplanDto.AuditTrail))]
-    internal static class DialplanMap
+    [MapBetween(typeof(Board), typeof(BoardDto))]
+    [MapProperty(typeof(BoardDto), nameof(Board.Name), nameof(BoardDto.Label))]
+    [MapUsing(typeof(BoardDto), nameof(BoardDto.Owner), nameof(ResolveOwner))]
+    [MapUsing(typeof(BoardDto), nameof(BoardDto.Status), nameof(ToStatus))]
+    [MapCondition(typeof(BoardDto), nameof(BoardDto.Status), nameof(IsUnlocked))]
+    [MapDefault(typeof(BoardDto), nameof(BoardDto.Note), ""none"")]
+    [MapIgnoreProperty(typeof(BoardDto), nameof(BoardDto.AuditTrail))]
+    internal static class BoardMap
     {
-        internal static string ResolveOwner(Dialplan source) => ""owner"" + source.OwnerId;
-        internal static string ToStatus(Dialplan source) => ""open"";
-        internal static bool IsUnlocked(Dialplan source) => !source.Locked;
+        internal static string ResolveOwner(Board source) => ""owner"" + source.OwnerId;
+        internal static string ToStatus(Board source) => ""open"";
+        internal static bool IsUnlocked(Board source) => !source.Locked;
     }
 }
 
@@ -70,8 +70,8 @@ public static class Scenario
 {
     public static string Run()
     {
-        var open = new Dialplan { OwnerId = 7, Name = ""main"", Address = new Address { City = ""rome"" } }.ToDialplanDto();
-        var locked = new Dialplan { Locked = true }.ToDialplanDto();
+        var open = new Board { OwnerId = 7, Name = ""main"", Address = new Address { City = ""rome"" } }.ToBoardDto();
+        var locked = new Board { Locked = true }.ToBoardDto();
         return $""{open.Owner}|{open.Label}|{open.Note}|{open.Status}|{open.AuditTrail}|{open.Address.City} / {locked.Status}"";
     }
 }
@@ -84,40 +84,40 @@ public static class Scenario
     public void GeneratedCode_QualifiesNestedConfigurationClassMethods_AndKeepsEverySurface()
     {
         var result = GeneratorTestHelper.Run(PlainTypes + @"
-public static class DialplanMappings
+public static class BoardMappings
 {
     [MapBetween(typeof(Address), typeof(AddressDto), GenerateReverse = true)]
     internal static class AddressMap { }
 
-    [MapBetween(typeof(Dialplan), typeof(DialplanDto))]
-    [MapUsing(typeof(DialplanDto), nameof(DialplanDto.Owner), nameof(ResolveOwner))]
-    internal static class DialplanMap
+    [MapBetween(typeof(Board), typeof(BoardDto))]
+    [MapUsing(typeof(BoardDto), nameof(BoardDto.Owner), nameof(ResolveOwner))]
+    internal static class BoardMap
     {
-        internal static string ResolveOwner(Dialplan source) => """";
+        internal static string ResolveOwner(Board source) => """";
     }
 }
 ");
 
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
-        Assert.Contains("destination.Owner = global::Sample.DialplanMappings.DialplanMap.ResolveOwner(source);", result.GeneratedSource);
+        Assert.Contains("destination.Owner = global::Sample.BoardMappings.BoardMap.ResolveOwner(source);", result.GeneratedSource);
         Assert.Contains("ToAddress(this global::Sample.AddressDto source)", result.GeneratedSource);
-        Assert.Contains("ProjectToDialplanDto(this IQueryable<global::Sample.Dialplan> source)", result.GeneratedSource);
-        Assert.Contains("[(typeof(global::Sample.Dialplan), typeof(global::Sample.DialplanDto))]", result.GeneratedSource);
+        Assert.Contains("ProjectToBoardDto(this IQueryable<global::Sample.Board> source)", result.GeneratedSource);
+        Assert.Contains("[(typeof(global::Sample.Board), typeof(global::Sample.BoardDto))]", result.GeneratedSource);
     }
 
     [Theory]
-    [InlineData("private static string ResolveOwner(Dialplan source) => \"\";", "internal static class DialplanMap")]
-    [InlineData("internal static string ResolveOwner(Dialplan source) => \"\";", "private static class DialplanMap")]
+    [InlineData("private static string ResolveOwner(Board source) => \"\";", "internal static class BoardMap")]
+    [InlineData("internal static string ResolveOwner(Board source) => \"\";", "private static class BoardMap")]
     public void InaccessibleMethod_ReportsAM038AndSkipsTheProperty(string method, string classDeclaration)
     {
         var result = GeneratorTestHelper.Run(PlainTypes + $@"
-public static class DialplanMappings
+public static class BoardMappings
 {{
     [MapBetween(typeof(Address), typeof(AddressDto))]
     internal static class AddressMap {{ }}
 
-    [MapBetween(typeof(Dialplan), typeof(DialplanDto))]
-    [MapUsing(typeof(DialplanDto), nameof(DialplanDto.Owner), nameof(ResolveOwner))]
+    [MapBetween(typeof(Board), typeof(BoardDto))]
+    [MapUsing(typeof(BoardDto), nameof(BoardDto.Owner), nameof(ResolveOwner))]
     {classDeclaration}
     {{
         {method}

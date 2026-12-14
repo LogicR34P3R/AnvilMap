@@ -30,18 +30,18 @@ public sealed class Owner { public int Id { get; set; } public string Name { get
     public void OptedIn_MapsOntoExistingInstance_KeepingUnmappedState()
     {
         var output = Run(OwnerTypes + @"
-[MapTo(typeof(Dialplan), UpdateNestedInPlace = true)]
-public sealed class DialplanDto { public OwnerDto Owner { get; set; } = new(); }
-public sealed class Dialplan { public Owner Owner { get; set; } = new(); }
+[MapTo(typeof(Board), UpdateNestedInPlace = true)]
+public sealed class BoardDto { public OwnerDto Owner { get; set; } = new(); }
+public sealed class Board { public Owner Owner { get; set; } = new(); }
 
 public static class Scenario
 {
     public static string Run()
     {
         var existing = new Owner { Id = 7, Name = ""old"" };
-        var entity = new Dialplan { Owner = existing };
+        var entity = new Board { Owner = existing };
 
-        new DialplanDto { Owner = new OwnerDto { Name = ""new"" } }.ToDialplan(entity);
+        new BoardDto { Owner = new OwnerDto { Name = ""new"" } }.ToBoard(entity);
 
         return $""{ReferenceEquals(entity.Owner, existing)}:{entity.Owner.Id}:{entity.Owner.Name}"";
     }
@@ -55,18 +55,18 @@ public static class Scenario
     public void NotOptedIn_StillReplacesNestedInstance()
     {
         var output = Run(OwnerTypes + @"
-[MapTo(typeof(Dialplan))]
-public sealed class DialplanDto { public OwnerDto Owner { get; set; } = new(); }
-public sealed class Dialplan { public Owner Owner { get; set; } = new(); }
+[MapTo(typeof(Board))]
+public sealed class BoardDto { public OwnerDto Owner { get; set; } = new(); }
+public sealed class Board { public Owner Owner { get; set; } = new(); }
 
 public static class Scenario
 {
     public static string Run()
     {
         var existing = new Owner { Id = 7 };
-        var entity = new Dialplan { Owner = existing };
+        var entity = new Board { Owner = existing };
 
-        new DialplanDto().ToDialplan(entity);
+        new BoardDto().ToBoard(entity);
 
         return $""{ReferenceEquals(entity.Owner, existing)}:{entity.Owner.Id}"";
     }
@@ -80,19 +80,19 @@ public static class Scenario
     public void NullDestinationIsCreated_NullSourceClearsDestination()
     {
         var output = Run(OwnerTypes + @"
-[MapFrom(typeof(DialplanDto), UpdateNestedInPlace = true)]
-public sealed class Dialplan { public Owner? Owner { get; set; } }
-public sealed class DialplanDto { public OwnerDto? Owner { get; set; } }
+[MapFrom(typeof(BoardDto), UpdateNestedInPlace = true)]
+public sealed class Board { public Owner? Owner { get; set; } }
+public sealed class BoardDto { public OwnerDto? Owner { get; set; } }
 
 public static class Scenario
 {
     public static string Run()
     {
-        var created = new Dialplan();
-        new DialplanDto { Owner = new OwnerDto { Name = ""a"" } }.ToDialplan(created);
+        var created = new Board();
+        new BoardDto { Owner = new OwnerDto { Name = ""a"" } }.ToBoard(created);
 
-        var cleared = new Dialplan { Owner = new Owner { Name = ""z"" } };
-        new DialplanDto { Owner = null }.ToDialplan(cleared);
+        var cleared = new Board { Owner = new Owner { Name = ""z"" } };
+        new BoardDto { Owner = null }.ToBoard(cleared);
 
         return $""{created.Owner!.Name}|{cleared.Owner == null}"";
     }
@@ -106,24 +106,24 @@ public static class Scenario
     public void FalseCondition_LeavesNestedUntouched_AndOneArgOverloadBuildsFresh()
     {
         var output = Run(OwnerTypes + @"
-[MapTo(typeof(Dialplan), UpdateNestedInPlace = true)]
-[MapCondition(typeof(Dialplan), nameof(Dialplan.Owner), nameof(HasOwner))]
-public sealed class DialplanDto
+[MapTo(typeof(Board), UpdateNestedInPlace = true)]
+[MapCondition(typeof(Board), nameof(Board.Owner), nameof(HasOwner))]
+public sealed class BoardDto
 {
     public OwnerDto Owner { get; set; } = new();
     public bool Apply { get; set; }
-    public static bool HasOwner(DialplanDto source) => source.Apply;
+    public static bool HasOwner(BoardDto source) => source.Apply;
 }
-public sealed class Dialplan { public Owner Owner { get; set; } = new(); public bool Apply { get; set; } }
+public sealed class Board { public Owner Owner { get; set; } = new(); public bool Apply { get; set; } }
 
 public static class Scenario
 {
     public static string Run()
     {
-        var entity = new Dialplan { Owner = new Owner { Name = ""kept"" } };
-        new DialplanDto { Owner = new OwnerDto { Name = ""ignored"" } }.ToDialplan(entity);
+        var entity = new Board { Owner = new Owner { Name = ""kept"" } };
+        new BoardDto { Owner = new OwnerDto { Name = ""ignored"" } }.ToBoard(entity);
 
-        var fresh = new DialplanDto { Apply = true, Owner = new OwnerDto { Name = ""fresh"" } }.ToDialplan();
+        var fresh = new BoardDto { Apply = true, Owner = new OwnerDto { Name = ""fresh"" } }.ToBoard();
 
         return $""{entity.Owner.Name}|{fresh.Owner.Name}"";
     }
@@ -141,19 +141,19 @@ public static class Scenario
 public sealed class RuleDto { public int Id { get; set; } public OwnerDto Owner { get; set; } = new(); }
 public sealed class Rule { public int Id { get; set; } public Owner Owner { get; set; } = new(); }
 
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto { public List<RuleDto> Rules { get; set; } = new(); }
-public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 
 public static class Scenario
 {
     public static string Run()
     {
         var owner = new Owner { Id = 3, Name = ""old"" };
-        var entity = new Dialplan { Rules = { new Rule { Id = 1, Owner = owner } } };
+        var entity = new Board { Rules = { new Rule { Id = 1, Owner = owner } } };
 
-        new DialplanDto { Rules = { new RuleDto { Id = 1, Owner = new OwnerDto { Name = ""new"" } } } }.ToDialplan(entity);
+        new BoardDto { Rules = { new RuleDto { Id = 1, Owner = new OwnerDto { Name = ""new"" } } } }.ToBoard(entity);
 
         return $""{ReferenceEquals(entity.Rules.Single().Owner, owner)}:{owner.Id}:{owner.Name}"";
     }
@@ -175,9 +175,9 @@ namespace Sample;
 public sealed class OwnerDto { public string Name { get; set; } = """"; }
 public sealed record Owner(string Name);
 
-[MapTo(typeof(Dialplan), UpdateNestedInPlace = true)]
-public sealed class DialplanDto { public OwnerDto Owner { get; set; } = new(); }
-public sealed class Dialplan { public Owner? Owner { get; set; } }
+[MapTo(typeof(Board), UpdateNestedInPlace = true)]
+public sealed class BoardDto { public OwnerDto Owner { get; set; } = new(); }
+public sealed class Board { public Owner? Owner { get; set; } }
 ");
 
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);

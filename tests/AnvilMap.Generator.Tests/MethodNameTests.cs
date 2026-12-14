@@ -10,8 +10,8 @@ using System.Collections.Generic;
 using System.Linq;
 using AnvilMap;
 
-namespace Domain { public sealed class DialplanStep { public string Target { get; set; } = """"; } }
-namespace Data { public sealed class DialplanStep { public string Target { get; set; } = """"; } }
+namespace Domain { public sealed class BoardStep { public string Target { get; set; } = """"; } }
+namespace Data { public sealed class BoardStep { public string Target { get; set; } = """"; } }
 ";
 
     private static string Run(GeneratorTestResult result)
@@ -27,15 +27,15 @@ namespace Data { public sealed class DialplanStep { public string Target { get; 
         var result = GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    [MapTo(typeof(Domain.DialplanStep))]
-    [MapTo(typeof(Data.DialplanStep))]
+    [MapTo(typeof(Domain.BoardStep))]
+    [MapTo(typeof(Data.BoardStep))]
     public sealed class Step { public string Target { get; set; } = """"; }
 }
 ");
 
         GeneratorTestHelper.AssertNoUnexpectedErrors(result, "AM042");
         var conflict = Assert.Single(result.GeneratorDiagnostics, d => d.Id == "AM042");
-        Assert.Contains("ToDialplanStep()", conflict.GetMessage());
+        Assert.Contains("ToBoardStep()", conflict.GetMessage());
         Assert.Contains("MethodName", conflict.GetMessage());
         Assert.NotEqual(Location.None, conflict.Location);
     }
@@ -52,8 +52,8 @@ namespace Sample
         var result = GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    [MapTo(typeof(Domain.DialplanStep))]
-    [MapTo(typeof(Data.DialplanStep), MethodName = ""ToDataStep"")]
+    [MapTo(typeof(Domain.BoardStep))]
+    [MapTo(typeof(Data.BoardStep), MethodName = ""ToDataStep"")]
     public sealed class Step { public string Target { get; set; } = """"; }
 
     public static class Scenario
@@ -61,12 +61,12 @@ namespace Sample
         public static string Run()
         {
             var step = new Step { Target = ""t"" };
-            var domain = step.ToDialplanStep();
+            var domain = step.ToBoardStep();
             var data = step.ToDataStep();
-            var into = step.ToDataStep(new Data.DialplanStep());
+            var into = step.ToDataStep(new Data.BoardStep());
             var projected = new[] { step }.AsQueryable().ProjectToDataStep().Single();
-            var dispatched = GeneratedMappings.Map<Step, Data.DialplanStep>(step);
-            var mapped = GeneratedMappings.Map<Data.DialplanStep>(step);
+            var dispatched = GeneratedMappings.Map<Step, Data.BoardStep>(step);
+            var mapped = GeneratedMappings.Map<Data.BoardStep>(step);
             return $""{domain.Target}{data.Target}{into.Target}{projected.Target}{dispatched.Target}{mapped.Target}"";
         }
     }
@@ -83,14 +83,14 @@ namespace Sample
         var output = Run(GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    [MapTo(typeof(Domain.DialplanStep), GenerateReverse = true, ReverseMethodName = ""ToSampleStep"")]
+    [MapTo(typeof(Domain.BoardStep), GenerateReverse = true, ReverseMethodName = ""ToSampleStep"")]
     public sealed class Step { public string Target { get; set; } = """"; }
 
     public static class Scenario
     {
         public static string Run()
-            => new Domain.DialplanStep { Target = ""r"" }.ToSampleStep().Target
-               + new[] { new Domain.DialplanStep { Target = ""p"" } }.AsQueryable().ProjectToSampleStep().Single().Target;
+            => new Domain.BoardStep { Target = ""r"" }.ToSampleStep().Target
+               + new[] { new Domain.BoardStep { Target = ""p"" } }.AsQueryable().ProjectToSampleStep().Single().Target;
     }
 }
 "));
@@ -104,8 +104,8 @@ namespace Sample
         var result = GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    [MapTo(typeof(Domain.DialplanStep))]
-    [MapTo(typeof(Data.DialplanStep), MethodName = ""ToDataStep"")]
+    [MapTo(typeof(Domain.BoardStep))]
+    [MapTo(typeof(Data.BoardStep), MethodName = ""ToDataStep"")]
     public sealed class Step { public string Target { get; set; } = """"; }
 
     [MapTo(typeof(PlanDto), UpdateNestedInPlace = true)]
@@ -117,8 +117,8 @@ namespace Sample
 
     public sealed class PlanDto
     {
-        public Data.DialplanStep First { get; set; } = new();
-        public List<Data.DialplanStep> Steps { get; set; } = new();
+        public Data.BoardStep First { get; set; } = new();
+        public List<Data.BoardStep> Steps { get; set; } = new();
     }
 
     public static class Scenario
@@ -127,7 +127,7 @@ namespace Sample
         {
             var plan = new Plan { First = new Step { Target = ""a"" }, Steps = { new Step { Target = ""b"" }, new Step { Target = ""c"" } } };
             var dto = plan.ToPlanDto();
-            var existing = new Data.DialplanStep();
+            var existing = new Data.BoardStep();
             var target = new PlanDto { First = existing };
             plan.ToPlanDto(target);
             var projected = new[] { plan }.AsQueryable().ProjectToPlanDto().Single();
@@ -208,7 +208,7 @@ namespace Sample
         var result = GeneratorTestHelper.Run(SameNamedDestinations + $@"
 namespace Sample
 {{
-    [MapTo(typeof(Domain.DialplanStep), {arguments})]
+    [MapTo(typeof(Domain.BoardStep), {arguments})]
     public sealed class Step {{ public string Target {{ get; set; }} = """"; }}
 }}
 ");
@@ -216,7 +216,7 @@ namespace Sample
         GeneratorTestHelper.AssertNoUnexpectedErrors(result, "AM041");
         var diagnostic = Assert.Single(result.GeneratorDiagnostics, d => d.Id == "AM041");
         Assert.Contains($"{option} '{name}'", diagnostic.GetMessage());
-        Assert.Contains(option == "MethodName" ? "ToDialplanStep(this global::Sample.Step" : "ToStep(this global::Domain.DialplanStep", result.GeneratedSource);
+        Assert.Contains(option == "MethodName" ? "ToBoardStep(this global::Sample.Step" : "ToStep(this global::Domain.BoardStep", result.GeneratedSource);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ namespace Sample
         var result = GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    [MapTo(typeof(Domain.DialplanStep), ReverseMethodName = ""ToSampleStep"")]
+    [MapTo(typeof(Domain.BoardStep), ReverseMethodName = ""ToSampleStep"")]
     public sealed class Step { public string Target { get; set; } = """"; }
 }
 ");

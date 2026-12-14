@@ -11,13 +11,13 @@ using AnvilMap;
 
 namespace Domain
 {
-    [MapTo(typeof(Data.DialplanBusyStep), GenerateReverse = true)]
-    public sealed class DialplanBusyStep { public string Target { get; set; } = """"; }
+    [MapTo(typeof(Data.BoardWaitStep), GenerateReverse = true)]
+    public sealed class BoardWaitStep { public string Target { get; set; } = """"; }
 }
 
 namespace Data
 {
-    public sealed class DialplanBusyStep { public string Target { get; set; } = """"; }
+    public sealed class BoardWaitStep { public string Target { get; set; } = """"; }
 }
 
 namespace Sample
@@ -26,11 +26,11 @@ namespace Sample
     {
         public static string Run()
         {
-            var domain = new Domain.DialplanBusyStep { Target = ""a"" };
-            var data = new Data.DialplanBusyStep { Target = ""b"" };
-            var forward = GeneratedMappings.Domain_DialplanBusyStepToData_DialplanBusyStepProjection.Compile()(domain);
-            var reverse = GeneratedMappings.Data_DialplanBusyStepToDomain_DialplanBusyStepProjection.Compile()(data);
-            return $""{domain.ToDialplanBusyStep().Target}|{data.ToDialplanBusyStep().Target}|{forward.Target}|{reverse.Target}"";
+            var domain = new Domain.BoardWaitStep { Target = ""a"" };
+            var data = new Data.BoardWaitStep { Target = ""b"" };
+            var forward = GeneratedMappings.Domain_BoardWaitStepToData_BoardWaitStepProjection.Compile()(domain);
+            var reverse = GeneratedMappings.Data_BoardWaitStepToDomain_BoardWaitStepProjection.Compile()(data);
+            return $""{domain.ToBoardWaitStep().Target}|{data.ToBoardWaitStep().Target}|{forward.Target}|{reverse.Target}"";
         }
     }
 }
@@ -40,7 +40,7 @@ namespace Sample
         Assert.NotNull(result.Assembly);
         var output = (string)result.Assembly!.GetType("Sample.Scenario")!.GetMethod("Run")!.Invoke(null, null)!;
         Assert.Equal("a|b|a|b", output);
-        Assert.DoesNotContain("DialplanBusyStepToDialplanBusyStepProjection", result.GeneratedSource);
+        Assert.DoesNotContain("BoardWaitStepToBoardWaitStepProjection", result.GeneratedSource);
     }
 
     [Fact]

@@ -39,20 +39,20 @@ public sealed class Rule
     public void TwoArgOverload_UpdatesMatchedItemsInPlace_AddsNewOnes_RemovesStaleOnes()
     {
         var output = Run(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto { public List<RuleDto> Rules { get; set; } = new(); }
-public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 
 public static class Scenario
 {
     public static string Run()
     {
         var kept = new Rule { Id = 1, Name = ""a"" };
-        var entity = new Dialplan { Rules = { kept, new Rule { Id = 2, Name = ""b"" } } };
-        var dto = new DialplanDto { Rules = { new RuleDto { Id = 1, Name = ""a2"" }, new RuleDto { Id = 3, Name = ""c"" } } };
+        var entity = new Board { Rules = { kept, new Rule { Id = 2, Name = ""b"" } } };
+        var dto = new BoardDto { Rules = { new RuleDto { Id = 1, Name = ""a2"" }, new RuleDto { Id = 3, Name = ""c"" } } };
 
-        dto.ToDialplan(entity);
+        dto.ToBoard(entity);
 
         return string.Join("","", entity.Rules.Select(r => $""{r.Id}:{r.Name}:{ReferenceEquals(r, kept)}""));
     }
@@ -66,19 +66,19 @@ public static class Scenario
     public void OnUnmatchedKeep_LeavesUnmatchedDestinationItems()
     {
         var output = Run(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id), OnUnmatched = UnmatchedItemBehavior.Keep)]
-public sealed class DialplanDto { public List<RuleDto> Rules { get; set; } = new(); }
-public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id), OnUnmatched = UnmatchedItemBehavior.Keep)]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 
 public static class Scenario
 {
     public static string Run()
     {
-        var entity = new Dialplan { Rules = { new Rule { Id = 2, Name = ""b"" } } };
-        var dto = new DialplanDto { Rules = { new RuleDto { Id = 3, Name = ""c"" } } };
+        var entity = new Board { Rules = { new Rule { Id = 2, Name = ""b"" } } };
+        var dto = new BoardDto { Rules = { new RuleDto { Id = 3, Name = ""c"" } } };
 
-        dto.ToDialplan(entity);
+        dto.ToBoard(entity);
 
         return string.Join("","", entity.Rules.Select(r => $""{r.Id}:{r.Name}""));
     }
@@ -92,20 +92,20 @@ public static class Scenario
     public void NullDestinationCollection_IsReplacedWithMappedCollection_AndNullSourceLeavesDestinationAlone()
     {
         var output = Run(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto { public List<RuleDto>? Rules { get; set; } }
-public sealed class Dialplan { public List<Rule>? Rules { get; set; } }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto>? Rules { get; set; } }
+public sealed class Board { public List<Rule>? Rules { get; set; } }
 
 public static class Scenario
 {
     public static string Run()
     {
-        var fromNull = new Dialplan();
-        new DialplanDto { Rules = new List<RuleDto> { new RuleDto { Id = 1, Name = ""a"" } } }.ToDialplan(fromNull);
+        var fromNull = new Board();
+        new BoardDto { Rules = new List<RuleDto> { new RuleDto { Id = 1, Name = ""a"" } } }.ToBoard(fromNull);
 
-        var untouched = new Dialplan { Rules = new List<Rule> { new Rule { Id = 9, Name = ""z"" } } };
-        new DialplanDto { Rules = null }.ToDialplan(untouched);
+        var untouched = new Board { Rules = new List<Rule> { new Rule { Id = 9, Name = ""z"" } } };
+        new BoardDto { Rules = null }.ToBoard(untouched);
 
         return $""{fromNull.Rules!.Single().Name}|{untouched.Rules!.Single().Name}"";
     }
@@ -119,20 +119,20 @@ public static class Scenario
     public void InterfaceTypedDestination_AndMapFromDeclaration_AreSupported()
     {
         var output = Run(Types + @"
-public sealed class DialplanDto { public RuleDto[] Rules { get; set; } = Array.Empty<RuleDto>(); }
+public sealed class BoardDto { public RuleDto[] Rules { get; set; } = Array.Empty<RuleDto>(); }
 
-[MapFrom(typeof(DialplanDto))]
-[MapCollectionKey(typeof(DialplanDto), nameof(Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class Dialplan { public ICollection<Rule> Rules { get; set; } = new HashSet<Rule>(); }
+[MapFrom(typeof(BoardDto))]
+[MapCollectionKey(typeof(BoardDto), nameof(Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class Board { public ICollection<Rule> Rules { get; set; } = new HashSet<Rule>(); }
 
 public static class Scenario
 {
     public static string Run()
     {
         var kept = new Rule { Id = 1, Name = ""a"" };
-        var entity = new Dialplan { Rules = { kept } };
+        var entity = new Board { Rules = { kept } };
 
-        new DialplanDto { Rules = new[] { new RuleDto { Id = 1, Name = ""a2"" } } }.ToDialplan(entity);
+        new BoardDto { Rules = new[] { new RuleDto { Id = 1, Name = ""a2"" } } }.ToBoard(entity);
 
         return $""{entity.Rules.Count}:{ReferenceEquals(entity.Rules.Single(), kept)}:{kept.Name}"";
     }
@@ -182,19 +182,19 @@ public static class Scenario
     public void DuplicateKeyInDestination_Throws()
     {
         var output = Run(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto { public List<RuleDto> Rules { get; set; } = new(); }
-public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 
 public static class Scenario
 {
     public static string Run()
     {
-        var entity = new Dialplan { Rules = { new Rule { Id = 1 }, new Rule { Id = 1 } } };
+        var entity = new Board { Rules = { new Rule { Id = 1 }, new Rule { Id = 1 } } };
         try
         {
-            new DialplanDto().ToDialplan(entity);
+            new BoardDto().ToBoard(entity);
             return ""no exception"";
         }
         catch (InvalidOperationException ex)
@@ -212,24 +212,24 @@ public static class Scenario
     public void FalseCondition_LeavesCollectionUntouched_AndOneArgOverloadStillBuildsFresh()
     {
         var output = Run(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-[MapCondition(typeof(Dialplan), nameof(Dialplan.Rules), nameof(HasRules))]
-public sealed class DialplanDto
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+[MapCondition(typeof(Board), nameof(Board.Rules), nameof(HasRules))]
+public sealed class BoardDto
 {
     public List<RuleDto> Rules { get; set; } = new();
-    public static bool HasRules(DialplanDto source) => source.Rules.Count > 0;
+    public static bool HasRules(BoardDto source) => source.Rules.Count > 0;
 }
-public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 
 public static class Scenario
 {
     public static string Run()
     {
-        var entity = new Dialplan { Rules = { new Rule { Id = 1, Name = ""a"" } } };
-        new DialplanDto().ToDialplan(entity);
+        var entity = new Board { Rules = { new Rule { Id = 1, Name = ""a"" } } };
+        new BoardDto().ToBoard(entity);
 
-        var fresh = new DialplanDto { Rules = { new RuleDto { Id = 5, Name = ""e"" } } }.ToDialplan();
+        var fresh = new BoardDto { Rules = { new RuleDto { Id = 5, Name = ""e"" } } }.ToBoard();
 
         return $""{entity.Rules.Count}|{fresh.Rules.Single().Name}"";
     }
@@ -243,14 +243,14 @@ public static class Scenario
     public void ProjectionIsUnaffected()
     {
         var result = Generate(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto { public List<RuleDto> Rules { get; set; } = new(); }
-public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 ");
 
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
-        Assert.Contains("DialplanDtoToDialplanProjection = source => new global::Sample.Dialplan { Rules = source.Rules.Select(", result.GeneratedSource);
+        Assert.Contains("BoardDtoToBoardProjection = source => new global::Sample.Board { Rules = source.Rules.Select(", result.GeneratedSource);
     }
 
     [Theory]
@@ -262,10 +262,10 @@ public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
     public void InapplicableShapes_ReportAM031(string sourceProperty, string destinationProperty, string expectedReason)
     {
         var result = Generate(Types + $@"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), ""Rules"", ""Id"", ""Id"")]
-public sealed class DialplanDto {{ {sourceProperty} }}
-public sealed class Dialplan {{ {destinationProperty} }}
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), ""Rules"", ""Id"", ""Id"")]
+public sealed class BoardDto {{ {sourceProperty} }}
+public sealed class Board {{ {destinationProperty} }}
 ");
 
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains(expectedReason));
@@ -278,10 +278,10 @@ public sealed class Dialplan {{ {destinationProperty} }}
     public void InvalidKeyProperties_ReportAM031(string sourceKey, string destinationKey, string expectedReason)
     {
         var result = Generate(Types + $@"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), {sourceKey}, {destinationKey})]
-public sealed class DialplanDto {{ public List<RuleDto> Rules {{ get; set; }} = new(); }}
-public sealed class Dialplan {{ public List<Rule> Rules {{ get; set; }} = new(); }}
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), {sourceKey}, {destinationKey})]
+public sealed class BoardDto {{ public List<RuleDto> Rules {{ get; set; }} = new(); }}
+public sealed class Board {{ public List<Rule> Rules {{ get; set; }} = new(); }}
 ");
 
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains(expectedReason));
@@ -291,10 +291,10 @@ public sealed class Dialplan {{ public List<Rule> Rules {{ get; set; }} = new();
     public void UnknownDestinationProperty_ReportsAM031()
     {
         var result = Generate(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), ""Nope"", ""Id"", ""Id"")]
-public sealed class DialplanDto { public List<RuleDto> Rules { get; set; } = new(); }
-public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), ""Nope"", ""Id"", ""Id"")]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 ");
 
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains("no settable property"));
@@ -304,15 +304,15 @@ public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
     public void ConverterProperty_ReportsAM031()
     {
         var result = Generate(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-[MapUsing(typeof(Dialplan), nameof(Dialplan.Rules), nameof(Convert))]
-public sealed class DialplanDto
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+[MapUsing(typeof(Board), nameof(Board.Rules), nameof(Convert))]
+public sealed class BoardDto
 {
     public List<RuleDto> Rules { get; set; } = new();
-    public static List<Rule> Convert(DialplanDto source) => new();
+    public static List<Rule> Convert(BoardDto source) => new();
 }
-public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 ");
 
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains("[MapUsing]"));
@@ -331,10 +331,10 @@ namespace Sample;
 public sealed class RuleDto { public int Id { get; set; } }
 public sealed record Rule(int Id);
 
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto { public List<RuleDto> Rules { get; set; } = new(); }
-public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 ");
 
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains("element mapping"));
@@ -346,10 +346,10 @@ public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
     public void ParentMappingWithoutTwoArgOverload_ReportsAM031()
     {
         var result = Generate(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto { public string Name { get; set; } = """"; public List<RuleDto> Rules { get; set; } = new(); }
-public sealed class Dialplan { public string Name { get; init; } = """"; public List<Rule> Rules { get; set; } = new(); }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public string Name { get; set; } = """"; public List<RuleDto> Rules { get; set; } = new(); }
+public sealed class Board { public string Name { get; init; } = """"; public List<Rule> Rules { get; set; } = new(); }
 ");
 
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains("itself has no two-argument overload"));
@@ -645,19 +645,19 @@ public sealed class PlanDto
     public void IgnoredProperty_ReportsAM012_AndDuplicateKey_ReportsAM017()
     {
         var ignored = Generate(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto { public List<RuleDto> Rules { get; set; } = new(); }
-public sealed class Dialplan { [MapIgnore] public List<Rule> Rules { get; set; } = new(); }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+public sealed class Board { [MapIgnore] public List<Rule> Rules { get; set; } = new(); }
 ");
         Assert.Contains(ignored.GeneratorDiagnostics, d => d.Id == "AM012" && d.GetMessage().Contains("[MapCollectionKey]"));
 
         var duplicate = Generate(Types + @"
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto { public List<RuleDto> Rules { get; set; } = new(); }
-public sealed class Dialplan { public List<Rule> Rules { get; set; } = new(); }
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 ");
         Assert.Contains(duplicate.GeneratorDiagnostics, d => d.Id == "AM017" && d.GetMessage().Contains("[MapCollectionKey]"));
     }

@@ -46,10 +46,10 @@ public sealed class Rule { public int Id { get; set; } public string Owner { get
 public sealed class LabelDto { public string Text { get; set; } = """"; }
 public sealed class Label { public string Text { get; set; } = """"; }
 
-[MapTo(typeof(Dialplan), Context = typeof(MapContext))]
-[MapCondition(typeof(Dialplan), nameof(Dialplan.Name), nameof(ShouldMapName))]
-[MapCondition(typeof(Dialplan), nameof(Dialplan.Code), nameof(ShouldMapCode))]
-public sealed class DialplanDto
+[MapTo(typeof(Board), Context = typeof(MapContext))]
+[MapCondition(typeof(Board), nameof(Board.Name), nameof(ShouldMapName))]
+[MapCondition(typeof(Board), nameof(Board.Code), nameof(ShouldMapCode))]
+public sealed class BoardDto
 {
     public string Name { get; set; } = """";
     public string Code { get; set; } = """";
@@ -57,10 +57,10 @@ public sealed class DialplanDto
     public List<RuleDto> Rules { get; set; } = new();
     public RuleDto[] Archived { get; set; } = Array.Empty<RuleDto>();
     public HashSet<RuleDto> Extra { get; set; } = new();
-    public static bool ShouldMapName(DialplanDto source, MapContext context) => context.Owners.Count == 2;
-    public static bool ShouldMapCode(DialplanDto source, Dialplan? destination, MapContext context) => destination?.Code == """";
+    public static bool ShouldMapName(BoardDto source, MapContext context) => context.Owners.Count == 2;
+    public static bool ShouldMapCode(BoardDto source, Board? destination, MapContext context) => destination?.Code == """";
 }
-public sealed class Dialplan
+public sealed class Board
 {
     public string Name { get; set; } = """";
     public string Code { get; set; } = """";
@@ -75,7 +75,7 @@ public static class Scenario
     public static string Run()
     {
         var context = new MapContext();
-        var dto = new DialplanDto
+        var dto = new BoardDto
         {
             Name = ""main"",
             Code = ""c"",
@@ -85,9 +85,9 @@ public static class Scenario
             Extra = { new RuleDto { Id = 3, OwnerId = 1 } },
         };
 
-        var fresh = dto.ToDialplan(context);
-        var existing = new Dialplan { Code = ""keep"" };
-        dto.ToDialplan(existing, context);
+        var fresh = dto.ToBoard(context);
+        var existing = new Board { Code = ""keep"" };
+        dto.ToBoard(existing, context);
 
         return $""{fresh.Name}|{fresh.Code}|{existing.Code}|{fresh.Label.Text}|{fresh.Rules[0].Owner}|{fresh.Archived[0].Owner}|{fresh.Extra.Single().Owner}|{context.Calls}"";
     }
@@ -113,14 +113,14 @@ public sealed class RuleDto
 }
 public sealed class Rule { public int Id { get; set; } public string Owner { get; set; } = """"; }
 
-[MapTo(typeof(Dialplan), Context = typeof(DerivedContext), UpdateNestedInPlace = true)]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto
+[MapTo(typeof(Board), Context = typeof(DerivedContext), UpdateNestedInPlace = true)]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto
 {
     public RuleDto Main { get; set; } = new();
     public List<RuleDto> Rules { get; set; } = new();
 }
-public sealed class Dialplan { public Rule Main { get; set; } = new(); public List<Rule> Rules { get; set; } = new(); }
+public sealed class Board { public Rule Main { get; set; } = new(); public List<Rule> Rules { get; set; } = new(); }
 
 public static class Scenario
 {
@@ -128,14 +128,14 @@ public static class Scenario
     {
         var main = new Rule { Id = 9 };
         var kept = new Rule { Id = 1 };
-        var entity = new Dialplan { Main = main, Rules = { kept } };
-        var dto = new DialplanDto
+        var entity = new Board { Main = main, Rules = { kept } };
+        var dto = new BoardDto
         {
             Main = new RuleDto { Id = 9, OwnerId = 2 },
             Rules = { new RuleDto { Id = 1, OwnerId = 1 }, new RuleDto { Id = 5, OwnerId = 2 } },
         };
 
-        dto.ToDialplan(entity, new DerivedContext());
+        dto.ToBoard(entity, new DerivedContext());
 
         return $""{ReferenceEquals(entity.Main, main)}:{main.Owner}|{ReferenceEquals(entity.Rules[0], kept)}:{kept.Owner}|{entity.Rules[1].Owner}"";
     }
@@ -314,9 +314,9 @@ public sealed class OtherContext {{ }}
 public sealed class RuleDto {{ public int Id {{ get; set; }} }}
 public sealed class Rule {{ public int Id {{ get; set; }} }}
 
-[MapTo(typeof(Dialplan){(parentContext.Length > 0 ? ", " + parentContext : "")})]
-public sealed class DialplanDto {{ public RuleDto Main {{ get; set; }} = new(); public List<RuleDto> Rules {{ get; set; }} = new(); }}
-public sealed class Dialplan {{ public Rule Main {{ get; set; }} = new(); public List<Rule> Rules {{ get; set; }} = new(); }}
+[MapTo(typeof(Board){(parentContext.Length > 0 ? ", " + parentContext : "")})]
+public sealed class BoardDto {{ public RuleDto Main {{ get; set; }} = new(); public List<RuleDto> Rules {{ get; set; }} = new(); }}
+public sealed class Board {{ public Rule Main {{ get; set; }} = new(); public List<Rule> Rules {{ get; set; }} = new(); }}
 ");
 
         var errors = result.GeneratorDiagnostics.Where(d => d.Id == "AM033").ToList();

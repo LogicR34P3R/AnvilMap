@@ -427,18 +427,18 @@ you'd rather keep a feature's mappings together), declare the mapping on a separ
 `[MapBetween(typeof(Source), typeof(Destination))]`:
 
 ```csharp
-[MapBetween(typeof(Dialplan), typeof(DialplanDto))]
-[MapProperty(typeof(DialplanDto), nameof(Dialplan.Name), nameof(DialplanDto.Label))]
-[MapUsing(typeof(DialplanDto), nameof(DialplanDto.Owner), nameof(ResolveOwner))]
-[MapIgnoreProperty(typeof(DialplanDto), nameof(DialplanDto.AuditTrail))]
-internal static class DialplanMap
+[MapBetween(typeof(Board), typeof(BoardDto))]
+[MapProperty(typeof(BoardDto), nameof(Board.Name), nameof(BoardDto.Label))]
+[MapUsing(typeof(BoardDto), nameof(BoardDto.Owner), nameof(ResolveOwner))]
+[MapIgnoreProperty(typeof(BoardDto), nameof(BoardDto.AuditTrail))]
+internal static class BoardMap
 {
-    internal static string ResolveOwner(Dialplan source) => $"owner-{source.OwnerId}";
+    internal static string ResolveOwner(Board source) => $"owner-{source.OwnerId}";
 }
 ```
 
-This generates exactly what `[MapTo(typeof(DialplanDto))]` on `Dialplan` would:
-`dialplan.ToDialplanDto()`, `ProjectToDialplanDto()`, and the dispatcher and `IMapper` entries,
+This generates exactly what `[MapTo(typeof(BoardDto))]` on `Board` would:
+`board.ToBoardDto()`, `ProjectToBoardDto()`, and the dispatcher and `IMapper` entries,
 all generated in the same place as for `[MapTo]`. Call sites don't depend on where a mapping was
 declared.
 
@@ -450,13 +450,13 @@ declared.
   the generator finds nested ones the same as top-level ones:
 
   ```csharp
-  public static class DialplanMappings
+  public static class BoardMappings
   {
       [MapBetween(typeof(Address), typeof(AddressDto))]
       internal static class AddressMap { }
 
-      [MapBetween(typeof(Dialplan), typeof(DialplanDto))]
-      internal static class DialplanMap { /* converters */ }
+      [MapBetween(typeof(Board), typeof(BoardDto))]
+      internal static class BoardMap { /* converters */ }
   }
   ```
 
@@ -496,15 +496,15 @@ child entities are thrown away and new, untracked ones take their place. `[MapCo
 makes the overload update the existing collection instead, matching items by key:
 
 ```csharp
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-public sealed class DialplanDto
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto
 {
     public List<RuleDto> Rules { get; set; } = new();
 }
 
-var entity = await db.Dialplans.Include(d => d.Rules).SingleAsync(d => d.Id == id);
-dto.ToDialplan(entity);
+var entity = await db.Boards.Include(d => d.Rules).SingleAsync(d => d.Id == id);
+dto.ToBoard(entity);
 await db.SaveChangesAsync();
 ```
 
@@ -540,11 +540,11 @@ When an item is identified by more than one property, pass arrays of key propert
 matches when every source key equals the destination key at the same position:
 
 ```csharp
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Steps),
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Steps),
     new[] { nameof(StepDto.TenantId), nameof(StepDto.Code) },
     new[] { nameof(Step.TenantId), nameof(Step.Code) })]
-public sealed class DialplanDto { /* ... */ }
+public sealed class BoardDto { /* ... */ }
 ```
 
 This is the attribute version of an AutoMapper
@@ -559,9 +559,9 @@ always added. Both arrays must have the same length, otherwise it's reported as 
 When "the same item" isn't plain equality, name a `static bool` method instead of keys:
 
 ```csharp
-[MapTo(typeof(Dialplan))]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Steps), MatchUsing = nameof(IsSameStep))]
-public sealed class DialplanDto
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Steps), MatchUsing = nameof(IsSameStep))]
+public sealed class BoardDto
 {
     public List<StepDto> Steps { get; set; } = new();
 
@@ -599,8 +599,8 @@ The two-argument overload also replaces nested objects by default
 Opt in per mapping with `UpdateNestedInPlace`:
 
 ```csharp
-[MapTo(typeof(Dialplan), UpdateNestedInPlace = true)]
-public sealed class DialplanDto
+[MapTo(typeof(Board), UpdateNestedInPlace = true)]
+public sealed class BoardDto
 {
     public OwnerDto Owner { get; set; } = new();
 }
@@ -662,28 +662,28 @@ Converters are static, but some need runtime state: a lookup table, a tenant, or
 Declare a context type on the mapping and pass the value in when you map:
 
 ```csharp
-public sealed class DialplanContext(IOwnerLookup owners)
+public sealed class BoardContext(IOwnerLookup owners)
 {
     public IOwnerLookup Owners { get; } = owners;
 }
 
-[MapTo(typeof(Dialplan), Context = typeof(DialplanContext))]
-[MapUsing(typeof(Dialplan), nameof(Dialplan.Owner), nameof(ResolveOwner))]
-[MapCondition(typeof(Dialplan), nameof(Dialplan.Name), nameof(CanRename))]
-public sealed class DialplanDto
+[MapTo(typeof(Board), Context = typeof(BoardContext))]
+[MapUsing(typeof(Board), nameof(Board.Owner), nameof(ResolveOwner))]
+[MapCondition(typeof(Board), nameof(Board.Name), nameof(CanRename))]
+public sealed class BoardDto
 {
     public int OwnerId { get; set; }
     public string Name { get; set; } = "";
 
-    public static Owner ResolveOwner(DialplanDto source, DialplanContext context)
+    public static Owner ResolveOwner(BoardDto source, BoardContext context)
         => context.Owners.Find(source.OwnerId);
 
-    public static bool CanRename(DialplanDto source, Dialplan? destination, DialplanContext context)
+    public static bool CanRename(BoardDto source, Board? destination, BoardContext context)
         => context.Owners.CanRename(destination);
 }
 
-var entity = dto.ToDialplan(new DialplanContext(owners));
-dto.ToDialplan(existingEntity, context);
+var entity = dto.ToBoard(new BoardContext(owners));
+dto.ToBoard(existingEntity, context);
 ```
 
 The generated methods take the context as their last parameter, `To{Dest}(source, context)` and

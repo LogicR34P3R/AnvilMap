@@ -235,17 +235,17 @@ public sealed class Rule { public int Id { get; set; } public string Name { get;
 public sealed class OwnerDto { public string Name { get; set; } = """"; }
 public sealed class Owner { public string Name { get; set; } = """"; }
 
-[MapTo(typeof(Dialplan), SkipNullSourceValues = true, UpdateNestedInPlace = true)]
-[MapCollectionKey(typeof(Dialplan), nameof(Dialplan.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
-[MapCondition(typeof(Dialplan), nameof(Dialplan.Name), nameof(CanRename))]
-public sealed class DialplanPatch
+[MapTo(typeof(Board), SkipNullSourceValues = true, UpdateNestedInPlace = true)]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+[MapCondition(typeof(Board), nameof(Board.Name), nameof(CanRename))]
+public sealed class BoardPatch
 {
     public string? Name { get; set; }
     public OwnerDto? Owner { get; set; }
     public List<RuleDto>? Rules { get; set; }
-    public static bool CanRename(DialplanPatch source) => source.Name != ""locked"";
+    public static bool CanRename(BoardPatch source) => source.Name != ""locked"";
 }
-public sealed class Dialplan
+public sealed class Board
 {
     public string Name { get; set; } = ""main"";
     public Owner Owner { get; set; } = new() { Name = ""ada"" };
@@ -256,22 +256,22 @@ public static class Scenario
 {
     public static string Run()
     {
-        var plan = new Dialplan();
+        var plan = new Board();
         var owner = plan.Owner;
         var rule = plan.Rules[0];
 
-        new DialplanPatch().ToDialplan(plan);
+        new BoardPatch().ToBoard(plan);
         var nulls = $""{plan.Name}|{ReferenceEquals(plan.Owner, owner)}:{owner.Name}|{plan.Rules.Count}"";
 
-        new DialplanPatch { Name = ""locked"" }.ToDialplan(plan);
+        new BoardPatch { Name = ""locked"" }.ToBoard(plan);
         var locked = plan.Name;
 
-        new DialplanPatch
+        new BoardPatch
         {
             Name = ""next"",
             Owner = new OwnerDto { Name = ""bob"" },
             Rules = new List<RuleDto> { new RuleDto { Id = 1, Name = ""r1b"" } },
-        }.ToDialplan(plan);
+        }.ToBoard(plan);
 
         return $""{nulls} / {locked} / {plan.Name}|{ReferenceEquals(plan.Owner, owner)}:{owner.Name}|{ReferenceEquals(plan.Rules[0], rule)}:{rule.Name}"";
     }
