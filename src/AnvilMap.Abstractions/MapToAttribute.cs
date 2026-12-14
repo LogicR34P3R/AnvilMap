@@ -90,4 +90,15 @@ public sealed class MapToAttribute : Attribute
     /// type maps to. Defaults to <see cref="TypeMismatchBehavior.Throw"/>.
     /// </summary>
     public TypeMismatchBehavior OnTypeMismatch { get; set; }
+
+    /// <summary>
+    /// Makes every gap in this mapping's SQL projection a build error (AM045, AM046) instead of
+    /// an informational diagnostic: a property left out of the projection (a <c>[MapCondition]</c>
+    /// without <c>IncludeInProjection</c>, an enum-to-string conversion, a context converter, an
+    /// unsupported collection shape, a mapping from a referenced project), or no projection at
+    /// all. Covers nested mappings inlined into this projection too. Left unset, the project's
+    /// <c>AnvilMapStrictProjection</c> MSBuild property decides; set it to <see langword="false"/>
+    /// to accept the gaps of this one mapping in a strict project.
+    /// </summary>
+    public bool StrictProjection { get; set; }
 }

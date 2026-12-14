@@ -358,4 +358,19 @@ internal static class Diagnostics
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+    public static readonly DiagnosticDescriptor StrictProjectionPropertyExcluded = new(
+        id: "AM045",
+        title: "Property left out of a strict SQL projection",
+        messageFormat: "Property '{0}' on '{1}' -> '{2}' is left out of the SQL projection{3}: {4}. StrictProjection makes this an error. Fix the cause, or set StrictProjection = false on the mapping to accept it.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor StrictProjectionNotGenerated = new(
+        id: "AM046",
+        title: "SQL projection not generated for a strict mapping",
+        messageFormat: "No SQL projection was generated for '{0}' -> '{1}'{2}: {3}. StrictProjection makes this an error. Fix the cause, or set StrictProjection = false on the mapping to accept it.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

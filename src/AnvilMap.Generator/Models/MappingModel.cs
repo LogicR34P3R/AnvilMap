@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.CodeAnalysis;
 
 namespace AnvilMap.Generator;
 
@@ -24,7 +25,9 @@ internal sealed record MappingModel(
     string? CustomMethodName = null,
     bool DestinationIsAbstract = false,
     bool ReplaceOnTypeMismatch = false,
-    bool IncludesSupportUpdateInPlace = false)
+    bool IncludesSupportUpdateInPlace = false,
+    bool? StrictProjection = null,
+    Location? Location = null)
 {
     public string MethodName => CustomMethodName ?? "To" + Destination.SimpleName;
 

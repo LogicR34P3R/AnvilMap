@@ -466,7 +466,9 @@ internal static partial class MappingResolver
             declaration.Context,
             declaration.CustomMethodName,
             destinationIsAbstract,
-            declaration.ReplaceOnTypeMismatch);
+            declaration.ReplaceOnTypeMismatch,
+            StrictProjection: declaration.StrictProjection,
+            Location: declaration.AttributeLocation is { SourceTree: { } attributeTree } attributeLocation && compilation.ContainsSyntaxTree(attributeTree) ? attributeLocation : null);
     }
 
     // Flags a destination property named by more than one instance of the same property-level

@@ -79,11 +79,15 @@ public sealed class MappingSourceGenerator : IIncrementalGenerator
         // accepted, not an oversight: resolving one mapping can depend on any other
         // (MappingResolver needs the full MappingGraph). Measured to stay well under 100ms
         // even at 1,000+ mapped types.
-        var combined = context.CompilationProvider.Combine(declarations).Combine(interceptedCalls);
+        var strictProjection = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
+            options.GlobalOptions.TryGetValue("build_property.AnvilMapStrictProjection", out var value) &&
+            string.Equals(value?.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+
+        var combined = context.CompilationProvider.Combine(declarations).Combine(interceptedCalls).Combine(strictProjection);
 
         context.RegisterSourceOutput(combined, static (spc, combinedPair) =>
         {
-            var ((compilation, allDeclarations), interceptedCallSites) = combinedPair;
+            var (((compilation, allDeclarations), interceptedCallSites), strictProjectionByDefault) = combinedPair;
 
             var referenced = ReferencedMappings.From(compilation);
 
@@ -118,6 +122,7 @@ public sealed class MappingSourceGenerator : IIncrementalGenerator
                     graph,
                     declaration,
                     spc.ReportDiagnostic))
+                .Select(model => model.StrictProjection is null ? model with { StrictProjection = strictProjectionByDefault } : model)
                 .ToImmutableArray();
 
             // FrozenDictionary only exists on .NET 8+, with no polyfill - ask the consumer's

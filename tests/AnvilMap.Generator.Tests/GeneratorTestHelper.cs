@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace AnvilMap.Generator.Tests;
 
@@ -34,7 +35,18 @@ internal static class GeneratorTestHelper
     // that same version, matching what a real consumer's build would actually experience
     // (their compiler parses every file in the compilation, generator-added or not, under one
     // project-wide LangVersion).
-    public static GeneratorTestResult Run(string source, MetadataReference[] references, CSharpParseOptions parseOptions)
+    public static GeneratorTestResult Run(string source, IReadOnlyDictionary<string, string> buildProperties)
+        => Run(
+            source,
+            PlatformReferences.Append(MetadataReference.CreateFromFile(typeof(MapToAttribute).Assembly.Location)).ToArray(),
+            new CSharpParseOptions(LanguageVersion.Latest),
+            buildProperties);
+
+    public static GeneratorTestResult Run(
+        string source,
+        MetadataReference[] references,
+        CSharpParseOptions parseOptions,
+        IReadOnlyDictionary<string, string>? buildProperties = null)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source, parseOptions);
 
@@ -55,7 +67,8 @@ internal static class GeneratorTestHelper
 
         var driver = CSharpGeneratorDriver.Create(
                 new[] { new MappingSourceGenerator().AsSourceGenerator() },
-                parseOptions: parseOptions)
+                parseOptions: parseOptions,
+                optionsProvider: new BuildPropertiesProvider(buildProperties))
             .RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);
 
         var runResult = driver.GetRunResult();
@@ -101,5 +114,29 @@ internal static class GeneratorTestHelper
             .Where(d => d.Severity == DiagnosticSeverity.Error && !expectedGeneratorErrorIds.Contains(d.Id))
             .ToList();
         Assert.True(unexpectedGeneratorErrors.Count == 0, string.Join("\n", unexpectedGeneratorErrors.Select(e => e.ToString())));
+    }
+    private sealed class BuildPropertiesProvider : AnalyzerConfigOptionsProvider
+    {
+        private static readonly AnalyzerConfigOptions Empty = new Options(new Dictionary<string, string>());
+
+        public BuildPropertiesProvider(IReadOnlyDictionary<string, string>? buildProperties)
+            => GlobalOptions = new Options((buildProperties ?? new Dictionary<string, string>())
+                .ToDictionary(p => "build_property." + p.Key, p => p.Value));
+
+        public override AnalyzerConfigOptions GlobalOptions { get; }
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => Empty;
+
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => Empty;
+    }
+
+    private sealed class Options : AnalyzerConfigOptions
+    {
+        private readonly IReadOnlyDictionary<string, string> _values;
+
+        public Options(IReadOnlyDictionary<string, string> values) => _values = values;
+
+        public override bool TryGetValue(string key, out string value)
+            => _values.TryGetValue(key, out value!);
     }
 }
