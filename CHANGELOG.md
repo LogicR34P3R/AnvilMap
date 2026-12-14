@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format based on
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-14
+
+Breaking changes: `IMapper` has three new members, and the `[MapCollectionKey]` key properties are
+now arrays. See **Changed** below for what is and isn't affected. Building needs the .NET 10 SDK;
+projects can still target older frameworks.
+
 ### Added
 
 - `MethodName` and `ReverseMethodName` on `[MapTo]`, `[MapFrom]` and `[MapBetween]`, to name the

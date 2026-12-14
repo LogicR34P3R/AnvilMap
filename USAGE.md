@@ -16,6 +16,18 @@ dotnet add package AnvilMap.Generator
 This one package pulls in `AnvilMap.Abstractions` automatically — you don't need to
 reference it separately.
 
+**Requirement: the .NET 10 SDK (or later) to build.** The generator runs inside the C# compiler,
+and needs the compiler that ships with the .NET 10 SDK and Visual Studio 2026. An older SDK or IDE
+can't load it: the build warns `CS9057` and no mapping code is generated, which then shows up as
+errors about missing `To{Dest}()` methods. Check with `dotnet --version`, and pin it in a
+`global.json` if your build machines have several SDKs.
+
+This is a build-time requirement only. Your project can target any framework the SDK supports,
+such as `net8.0`, `net9.0` or `netstandard2.0`; the generated code adapts to it, and the app runs
+on that framework's runtime, without needing .NET 10 installed. The interceptor fast path is the
+one feature that also depends on your project's language version: it needs C# 14, the default for
+`net10.0` (see [Interceptor-based dispatch](#interceptor-based-dispatch-c-14)).
+
 **As a project reference**, if you're working inside a solution that already contains
 AnvilMap's source instead (e.g. you cloned this repo alongside your own project, or want to
 track an unreleased change):

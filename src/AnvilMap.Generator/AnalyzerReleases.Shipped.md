@@ -61,3 +61,22 @@ AM037 | AnvilMap | Warning | [MapCondition] IncludeInProjection couldn't be appl
 AM038 | AnvilMap | Error | Converter or condition method isn't accessible from generated code
 AM039 | AnvilMap | Warning | [MapIgnoreProperty] names a property that doesn't exist
 AM040 | AnvilMap | Info | Property excluded from SQL projection because its mapping is in a referenced project
+
+## Release 3.0.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+AM041 | AnvilMap | Error | MethodName isn't a valid C# identifier
+AM042 | AnvilMap | Error | Two mappings from the same source generate the same method name
+AM043 | AnvilMap | Warning | ReverseMethodName has no effect without GenerateReverse
+AM044 | AnvilMap | Error | [MapInclude] derived mapping wasn't generated
+AM045 | AnvilMap | Error | Property left out of a strict SQL projection
+AM046 | AnvilMap | Error | SQL projection not generated for a strict mapping
+
+### Removed Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+AM035 | AnvilMap | Info | Mapping with a context isn't reachable through the generic dispatcher or IMapper
