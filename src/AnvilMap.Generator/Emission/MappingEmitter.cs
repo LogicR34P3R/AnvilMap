@@ -15,6 +15,15 @@ namespace AnvilMap.Generator;
 // together (DestinationHasParameterlessConstructor, ConstructorParameterProperties).
 internal static partial class MappingEmitter
 {
+    private static readonly string GeneratedCodeAttribute =
+        $"[global::System.CodeDom.Compiler.GeneratedCode(\"AnvilMap.Generator\", \"{typeof(MappingEmitter).Assembly.GetName().Version?.ToString(3)}\")]";
+
+    private static void WriteGeneratedCodeAttributes(CodeWriter writer)
+    {
+        writer.WriteLine(GeneratedCodeAttribute);
+        writer.WriteLine("[global::System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]");
+    }
+
     public static string Emit(
         IReadOnlyCollection<MappingModel> mappings,
         ConsumerCapabilities capabilities,
@@ -111,6 +120,7 @@ internal static partial class MappingEmitter
                     writer.WriteLine("[global::AnvilMap.GeneratedMappings]");
                 }
 
+                WriteGeneratedCodeAttributes(writer);
                 using (writer.Block($"public static class {typeNames.MappingsClass}"))
                 {
                     foreach (var mapping in validMappings)
