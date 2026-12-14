@@ -74,7 +74,9 @@ internal static partial class MappingEmitter
 
         writer.WriteLine();
 
-        projectionFieldInitializers.Add($"{fieldName} = source => {body};");
+        projectionFieldInitializers.Add(body.Contains(InlineReferencedProjectionMethod)
+            ? $"{fieldName} = {ExpandReferencedProjectionsMethod}<{source}, {destination}>(source => {body});"
+            : $"{fieldName} = source => {body};");
         projectionFields.Add(new ProjectionField(source, destination, fieldName));
     }
 
@@ -196,16 +198,14 @@ internal static partial class MappingEmitter
                 continue;
             }
 
-            // A referenced project's mapping is a compiled method; its property list isn't visible
-            // here to inline as a nested initializer.
-            if (property.ReferencedMapping is not null)
+            if (property.ReferencedMapping is { ProjectionField: null })
             {
                 var referencedClass = property.ReferencedMapping.MappingsClass.Replace("global::", "");
                 report?.Invoke(PropertyGap(
                     mapping,
                     property,
                     Diagnostics.ReferencedMappingExcludedFromProjection,
-                    $"it uses a mapping generated in a referenced project ('{referencedClass}')",
+                    $"it uses a mapping from a referenced project ('{referencedClass}') that has no SQL projection",
                     referencedClass));
                 continue;
             }
@@ -413,6 +413,11 @@ internal static partial class MappingEmitter
         bool useNullableReferenceTypes,
         System.Action<ProjectionGap>? report)
     {
+        if (property.ReferencedMapping is { ProjectionField: { } referencedField })
+        {
+            return ReferencedProjectionCall(property.ReferencedMapping, referencedField, sourceExpr);
+        }
+
         if (!byPair.TryGetValue((property.SourceType.FullyQualifiedName, property.DestinationType.FullyQualifiedName), out var nested))
         {
             return null;
@@ -445,6 +450,11 @@ internal static partial class MappingEmitter
             return $"{elementAccess}.{materialize}";
         }
 
+        if (property.ReferencedMapping is { ProjectionField: { } referencedField })
+        {
+            return $"{elementAccess}.Select(x => {ReferencedProjectionCall(property.ReferencedMapping, referencedField, "x")}).{materialize}";
+        }
+
         if (!byPair.TryGetValue(
                 (property.ElementSourceType.FullyQualifiedName, property.ElementDestinationType.FullyQualifiedName),
                 out var elementMapping))
@@ -461,6 +471,13 @@ internal static partial class MappingEmitter
 
         return $"{elementAccess}.Select(x => {elementInitializer}).{materialize}";
     }
+    private const string InlineReferencedProjectionMethod = "InlineReferencedProjection";
+
+    private const string ExpandReferencedProjectionsMethod = "ExpandReferencedProjections";
+
+    private static string ReferencedProjectionCall(ReferencedMapping referenced, string field, string sourceExpr)
+        => $"{InlineReferencedProjectionMethod}({referenced.MappingsClass}.{field}, {sourceExpr})";
+
     private static ProjectionGap PropertyGap(
         MappingModel mapping,
         PropertyMappingModel property,
@@ -527,5 +544,66 @@ internal static partial class MappingEmitter
                     through,
                     gap.Reason));
         }
+    }
+    private static void EmitReferencedProjectionExpander(CodeWriter writer, string mappingsClass)
+    {
+        writer.WriteLine($"private static TDestination {InlineReferencedProjectionMethod}<TSource, TDestination>(Expression<Func<TSource, TDestination>> projection, TSource source)");
+        using (writer.Indent())
+        {
+            writer.WriteLine("=> throw new global::System.NotSupportedException(\"Only valid inside a projection expression.\");");
+        }
+
+        writer.WriteLine();
+        writer.WriteLine($"private static Expression<Func<TSource, TDestination>> {ExpandReferencedProjectionsMethod}<TSource, TDestination>(Expression<Func<TSource, TDestination>> projection)");
+        using (writer.Indent())
+        {
+            writer.WriteLine("=> (Expression<Func<TSource, TDestination>>)new ReferencedProjectionExpander().Visit(projection);");
+        }
+
+        writer.WriteLine();
+        using (writer.Block("private sealed class ReferencedProjectionExpander : ExpressionVisitor"))
+        {
+            using (writer.Block("protected override Expression VisitMethodCall(MethodCallExpression node)"))
+            {
+                writer.WriteLine($"if (node.Method.DeclaringType != typeof({mappingsClass}) || node.Method.Name != \"{InlineReferencedProjectionMethod}\")");
+                using (writer.Block())
+                {
+                    writer.WriteLine("return base.VisitMethodCall(node);");
+                }
+
+                writer.WriteLine("var field = (node.Arguments[0] as MemberExpression)?.Member as global::System.Reflection.FieldInfo;");
+                writer.WriteLine("var projection = field?.GetValue(null) as LambdaExpression;");
+                writer.WriteLine("if (projection == null)");
+                using (writer.Block())
+                {
+                    writer.WriteLine("throw new global::System.InvalidOperationException(\"A referenced projection couldn't be read.\");");
+                }
+
+                writer.WriteLine();
+                writer.WriteLine("return new ParameterReplacer(projection.Parameters[0], Visit(node.Arguments[1])).Visit(projection.Body);");
+            }
+        }
+
+        writer.WriteLine();
+        using (writer.Block("private sealed class ParameterReplacer : ExpressionVisitor"))
+        {
+            writer.WriteLine("private readonly ParameterExpression _parameter;");
+            writer.WriteLine("private readonly Expression _replacement;");
+            writer.WriteLine();
+            using (writer.Block("public ParameterReplacer(ParameterExpression parameter, Expression replacement)"))
+            {
+                writer.WriteLine("_parameter = parameter;");
+                writer.WriteLine("_replacement = replacement;");
+            }
+
+            writer.WriteLine();
+            writer.WriteLine("protected override Expression VisitParameter(ParameterExpression node)");
+            using (writer.Indent())
+            {
+                writer.WriteLine("=> node == _parameter ? _replacement : base.VisitParameter(node);");
+            }
+        }
+
+        writer.WriteLine();
     }
 }

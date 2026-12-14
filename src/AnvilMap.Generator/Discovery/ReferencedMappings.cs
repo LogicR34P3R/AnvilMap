@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis;
 
 namespace AnvilMap.Generator;
 
-internal sealed record ReferencedMapping(string MappingsClass, bool SupportsUpdateInPlace, string MethodName);
+internal sealed record ReferencedMapping(string MappingsClass, bool SupportsUpdateInPlace, string MethodName, string? ProjectionField = null);
 
 // The mappings other projects generated, read from their [GeneratedMappings]-marked classes, so
 // this project can call them for nested properties and chain to their dispatcher tables.
@@ -75,6 +75,12 @@ internal sealed class ReferencedMappings
                 contextClasses.Add(className);
             }
 
+            var projectionFields = mappingsClass.GetMembers()
+                .OfType<IFieldSymbol>()
+                .Where(f => f is { IsStatic: true, DeclaredAccessibility: Accessibility.Public } && IsProjectionType(f.Type))
+                .GroupBy(f => ProjectionKey((INamedTypeSymbol)f.Type))
+                .ToDictionary(g => g.Key, g => g.First().Name);
+
             var methods = mappingsClass.GetMembers()
                 .OfType<IMethodSymbol>()
                 .Where(m => m is { IsExtensionMethod: true, DeclaredAccessibility: Accessibility.Public } &&
@@ -95,7 +101,11 @@ internal sealed class ReferencedMappings
 
                 if (!mappings.ContainsKey(key))
                 {
-                    mappings[key] = new ReferencedMapping(className, supportsUpdateInPlace, method.Name);
+                    mappings[key] = new ReferencedMapping(
+                        className,
+                        supportsUpdateInPlace,
+                        method.Name,
+                        projectionFields.TryGetValue(key, out var projectionField) ? projectionField : null);
                 }
             }
         }
@@ -105,4 +115,16 @@ internal sealed class ReferencedMappings
 
     private static bool IsQueryable(INamedTypeSymbol type)
         => type.OriginalDefinition.ToDisplayString() == "System.Linq.IQueryable<T>";
+
+    private static bool IsProjectionType(ITypeSymbol type)
+        => type is INamedTypeSymbol { TypeArguments.Length: 1 } expression &&
+           expression.TypeArguments[0] is INamedTypeSymbol { TypeArguments.Length: 2 } function &&
+           expression is { MetadataName: "Expression`1", ContainingNamespace: { Name: "Expressions", ContainingNamespace: { Name: "Linq", ContainingNamespace: { Name: "System" } } } } &&
+           function is { MetadataName: "Func`2", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
+
+    private static (string Source, string Destination) ProjectionKey(INamedTypeSymbol expressionType)
+    {
+        var function = (INamedTypeSymbol)expressionType.TypeArguments[0];
+        return (TypeModel.From(function.TypeArguments[0]).FullyQualifiedName, TypeModel.From(function.TypeArguments[1]).FullyQualifiedName);
+    }
 }
