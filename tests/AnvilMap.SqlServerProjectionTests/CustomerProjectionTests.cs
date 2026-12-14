@@ -6,12 +6,12 @@ namespace AnvilMap.SqlServerProjectionTests;
 [Collection(SqlServerCollection.Name)]
 public sealed class CustomerProjectionTests(SqlServerFixture fixture)
 {
-    private static string Describe(CustomerDto dto, bool includeOmitted)
-    {
-        var parts = new List<string>
+    private static string Describe(CustomerDto dto)
+        => string.Join(";", new[]
         {
             $"Id={dto.Id}",
             $"DisplayName={dto.DisplayName}",
+            $"Tier={dto.Tier}",
             $"TierLevel={dto.TierLevel}",
             $"JoinedOn={dto.JoinedOn:O}",
             $"Balance={dto.Balance.ToString(CultureInfo.InvariantCulture)}",
@@ -22,15 +22,7 @@ public sealed class CustomerProjectionTests(SqlServerFixture fixture)
             $"MailingAddress={(dto.MailingAddress is null ? "null" : $"{dto.MailingAddress.City}/{dto.MailingAddress.Street}")}",
             $"Orders={Orders(dto.Orders)}",
             $"OrderArray={Orders(dto.OrderArray)}",
-        };
-
-        if (includeOmitted)
-        {
-            parts.Add($"Tier={dto.Tier}");
-        }
-
-        return string.Join(";", parts);
-    }
+        });
 
     private static string Orders(IEnumerable<OrderDto> orders)
         => string.Join(",", orders.OrderBy(o => o.Number).Select(o => $"{o.Number}:{o.Total.ToString(CultureInfo.InvariantCulture)}"));
@@ -52,8 +44,8 @@ public sealed class CustomerProjectionTests(SqlServerFixture fixture)
             .ToList();
 
         Assert.Equal(
-            string.Join("\n", expected.Select(d => Describe(d, includeOmitted: false))),
-            string.Join("\n", projected.Select(d => Describe(d, includeOmitted: false))));
+            string.Join("\n", expected.Select(d => Describe(d))),
+            string.Join("\n", projected.Select(d => Describe(d))));
         Assert.Equal(2, projected.Count);
         Assert.Equal("Ada Lovelace", projected[0].DisplayName);
         Assert.Null(projected[1].MailingAddress);
@@ -61,7 +53,7 @@ public sealed class CustomerProjectionTests(SqlServerFixture fixture)
     }
 
     [SqlServerFact]
-    public void OmittedProperties_AreNotSelectedAndKeepTheirDefault()
+    public void EnumToString_IsTranslatedToACase_AndMatchesTheImperativeMapper()
     {
         using var db = new CustomerDbContext(fixture.Customers);
 
@@ -69,8 +61,9 @@ public sealed class CustomerProjectionTests(SqlServerFixture fixture)
         var projected = query.ToList();
         var mapped = db.Customers.AsNoTracking().Include(c => c.Address).OrderBy(c => c.Id).ToList().Select(c => c.ToCustomerDto()).ToList();
 
-        Assert.Equal(new[] { "", "" }, projected.Select(d => d.Tier));
-        Assert.Equal(new[] { "Gold", "Basic" }, mapped.Select(d => d.Tier));
+        Assert.Equal(new[] { "Gold", "Basic" }, projected.Select(d => d.Tier));
+        Assert.Equal(mapped.Select(d => d.Tier), projected.Select(d => d.Tier));
+        Assert.Contains("CASE", query.ToQueryString());
     }
 
     [SqlServerFact]

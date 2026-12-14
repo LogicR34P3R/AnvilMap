@@ -278,7 +278,7 @@ public sealed record RuleRecord(int Id, string Owner);
         var result = GeneratorTestHelper.Run(@"
 using AnvilMap;
 namespace Sample;
-public enum Status { A, B }
+[System.Flags] public enum Status { A = 1, B = 2 }
 [MapTo(typeof(Dto))]
 public sealed class Src { public int Id { get; set; } public Status Status { get; set; } }
 public sealed record Dto(int Id, string Status);
