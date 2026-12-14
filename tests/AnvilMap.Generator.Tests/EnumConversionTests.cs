@@ -49,14 +49,89 @@ public sealed class StatusDto
     }
 
     [Fact]
-    public void EnumToString_ExcludedFromProjectionWithAM022()
+    public void EnumToString_ProjectsAsAConditionalChainOverTheMembers()
     {
         var result = GeneratorTestHelper.Run(Source);
 
-        Assert.NotNull(result.GeneratedSource);
-        Assert.Contains("StatusEntityToStatusDtoProjection = source => new global::Sample.StatusDto { Code = (int)source.Code };", result.GeneratedSource);
-        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM022" && d.GetMessage().Contains("State"));
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+        Assert.DoesNotContain(result.GeneratorDiagnostics, d => d.Id == "AM022");
+        Assert.Contains(
+            "StatusEntityToStatusDtoProjection = source => new global::Sample.StatusDto { State = (source.State == global::Sample.Status.Active ? \"Active\" : source.State == global::Sample.Status.Inactive ? \"Inactive\" : ((int)source.State).ToString()), Code = (int)source.Code };",
+            result.GeneratedSource);
+    }
+
+    private const string ParitySource = @"
+using System.Linq;
+using AnvilMap;
+
+namespace Sample;
+
+public enum Shade : byte { Light, Dark, @class = 7 }
+
+[MapTo(typeof(PaintDto))]
+public sealed class Paint
+{
+    public Shade Shade { get; set; }
+}
+
+public sealed class PaintDto
+{
+    public string Shade { get; set; } = """";
+}
+
+public static class Scenario
+{
+    private static Paint[] All() => new[] { new Paint { Shade = Shade.Light }, new Paint { Shade = Shade.Dark }, new Paint { Shade = Shade.@class }, new Paint { Shade = (Shade)42 } };
+
+    public static string Mapped() => string.Join("","", All().Select(p => p.ToPaintDto().Shade));
+
+    public static string Projected() => string.Join("","", All().AsQueryable().ProjectToPaintDto().ToList().Select(d => d.Shade));
+}
+";
+
+    [Fact]
+    public void EnumToString_Projection_MatchesToString_IncludingKeywordNamesAndUndefinedValues()
+    {
+        var result = GeneratorTestHelper.Run(ParitySource);
+
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+        var scenario = result.Assembly!.GetType("Sample.Scenario")!;
+        var mapped = (string)scenario.GetMethod("Mapped")!.Invoke(null, null)!;
+        var projected = (string)scenario.GetMethod("Projected")!.Invoke(null, null)!;
+        Assert.Equal("Light,Dark,class,42", mapped);
+        Assert.Equal(mapped, projected);
+        Assert.Contains("global::Sample.Shade.@class ? \"class\"", result.GeneratedSource);
+    }
+
+    [Theory]
+    [InlineData("[System.Flags] public enum Status { Active = 1, Inactive = 2 }")]
+    [InlineData("public enum Status { Active = 1, Enabled = 1, Inactive = 2 }")]
+    public void EnumToString_FlagsOrSharedValues_StillExcludedFromProjectionWithAM022(string enumDeclaration)
+    {
+        var result = GeneratorTestHelper.Run(@"
+using AnvilMap;
+
+namespace Sample;
+
+" + enumDeclaration + @"
+
+[MapTo(typeof(StatusDto))]
+public sealed class StatusEntity
+{
+    public Status State { get; set; }
+}
+
+public sealed class StatusDto
+{
+    public string State { get; set; } = """";
+}
+");
+
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+        Assert.Contains("StatusEntityToStatusDtoProjection = source => new global::Sample.StatusDto", result.GeneratedSource);
+        Assert.DoesNotContain("source.State ==", result.GeneratedSource);
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM022" && d.GetMessage().Contains("State"));
+        Assert.Contains("destination.State = source.State.ToString();", result.GeneratedSource);
     }
 
     [Fact]

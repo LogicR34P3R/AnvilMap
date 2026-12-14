@@ -59,7 +59,8 @@ internal sealed record PropertyMappingModel(
     // The nested/element two-arg overload can return a new instance (OnTypeMismatch = Replace).
     bool UpdateInPlaceMayReplace = false,
     // Flattened-path prefixes that are nullable references, null-checked before reading the path.
-    IReadOnlyList<string>? NullGuardedSourcePaths = null)
+    IReadOnlyList<string>? NullGuardedSourcePaths = null,
+    string? EnumToStringProjection = null)
 {
     public string NestedMethodName => CalledMethodName ?? "To" + DestinationType.SimpleName;
 

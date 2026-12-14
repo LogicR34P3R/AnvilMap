@@ -186,17 +186,13 @@ internal static partial class MappingEmitter
                 continue;
             }
 
-            // Same treatment as [MapCondition] above - most query providers can't translate
-            // enum.ToString() (AM022), so the column is dropped instead of aborting the whole
-            // projection. The other EnumConversion case (a numeric cast) is projection-safe and
-            // falls through to the switch below like any other plain value.
-            if (property is { Kind: PropertyMappingKind.EnumConversion, EnumConversion: EnumConversionKind.ToString })
+            if (property is { Kind: PropertyMappingKind.EnumConversion, EnumConversion: EnumConversionKind.ToString, EnumToStringProjection: null })
             {
                 report?.Invoke(PropertyGap(
                     mapping,
                     property,
                     Diagnostics.EnumToStringExcludedFromProjection,
-                    "it converts an enum to string, which most query providers can't translate"));
+                    "it converts a [Flags] enum, or one whose members share a value, to string, which a projection can't reproduce"));
                 continue;
             }
 
@@ -259,7 +255,9 @@ internal static partial class MappingEmitter
                         : $"{property.MethodHostType!.FullyQualifiedName}.{property.ProjectionConverterMethodName ?? property.ConverterMethodName}({sourceExpr})",
 
                 PropertyMappingKind.EnumConversion =>
-                    $"({property.DestinationType.FullyQualifiedName}){sourceExpr}.{property.SourcePropertyName}",
+                    property.EnumToStringProjection is { } enumToString
+                        ? enumToString.Replace(MappingResolver.InlineConverterSourcePlaceholder, $"{sourceExpr}.{property.SourcePropertyName}")
+                        : $"({property.DestinationType.FullyQualifiedName}){sourceExpr}.{property.SourcePropertyName}",
 
                 _ => null
             };

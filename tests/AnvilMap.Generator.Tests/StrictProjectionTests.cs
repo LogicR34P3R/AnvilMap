@@ -10,7 +10,8 @@ using AnvilMap;
 
 namespace Sample;
 
-public enum LineState { Open, Shipped }
+[System.Flags]
+public enum LineState { Open = 1, Shipped = 2 }
 
 [MapTo(typeof(LineDto))]
 public sealed class Line
@@ -59,7 +60,8 @@ using AnvilMap;
 
 namespace Sample;
 
-public enum Status { Active, Inactive }
+[System.Flags]
+public enum Status { Active = 1, Inactive = 2 }
 
 [MapTo(typeof(AccountDto), StrictProjection = true)]
 public sealed class Account
@@ -98,7 +100,7 @@ public sealed class AccountDto
         var error = Assert.Single(result.GeneratorDiagnostics, d => d.Id == "AM045");
         Assert.Equal(DiagnosticSeverity.Error, error.Severity);
         Assert.Equal(
-            "Property 'Status' on 'Sample.Account' -> 'Sample.AccountDto' is left out of the SQL projection: it converts an enum to string, which most query providers can't translate. StrictProjection makes this an error. Fix the cause, or set StrictProjection = false on the mapping to accept it.",
+            "Property 'Status' on 'Sample.Account' -> 'Sample.AccountDto' is left out of the SQL projection: it converts a [Flags] enum, or one whose members share a value, to string, which a projection can't reproduce. StrictProjection makes this an error. Fix the cause, or set StrictProjection = false on the mapping to accept it.",
             error.GetMessage());
         Assert.Equal("MapTo(typeof(AccountDto), StrictProjection = true)", error.Location.SourceTree!.GetText().ToString(error.Location.SourceSpan));
     }
@@ -112,7 +114,7 @@ public sealed class AccountDto
         Assert.DoesNotContain(result.GeneratorDiagnostics, d => d.Id == "AM022");
         var error = Assert.Single(result.GeneratorDiagnostics, d => d.Id == "AM045");
         Assert.StartsWith(
-            "Property 'State' on 'Sample.Line' -> 'Sample.LineDto' is left out of the SQL projection projected by 'Sample.Order' -> 'Sample.OrderDto': it converts an enum to string",
+            "Property 'State' on 'Sample.Line' -> 'Sample.LineDto' is left out of the SQL projection projected by 'Sample.Order' -> 'Sample.OrderDto': it converts a [Flags] enum",
             error.GetMessage());
         Assert.Equal("MapTo(typeof(OrderDto), StrictProjection = true)", error.Location.SourceTree!.GetText().ToString(error.Location.SourceSpan));
     }

@@ -303,16 +303,26 @@ inlined, so the projection reads `(condition) ? value : fallback`, which transla
 mapped to its own underlying integral type (`Status` → `int`, via a cast) or to `string` (via
 `.ToString()`). Any other mismatch (a different numeric type, `string` back to an `enum`, a
 narrowing conversion) still requires an explicit `[MapUsing]` or is reported as `AM003` — this
-generator never guesses at a lossy conversion. The `.ToString()` case is imperative-only
-(`AM022`) since most query providers can't translate it into SQL; the underlying-type cast is
-projection-safe and included in `.ProjectTo{Dest}()` too. Ordinary implicit C# conversions (`int`
-widening to `long`, `DateTime` to `DateTimeOffset`, and so on) already work without any of this —
-they're plain C# assignments, not something this generator needs to handle specially. An explicit
-`[MapUsing]` on the same property always overrides the automatic conversion — e.g. to map an enum
-to a specific string label instead of its member name via `.ToString()`, or to keep an
-enum-to-string conversion inside `.ProjectTo{Dest}()` instead of it being left out (`AM022`),
-since a `[MapUsing]` converter is inlined into the projection as-is (translatability is still your
-responsibility, same as any other `[MapUsing]`).
+generator never guesses at a lossy conversion. Both are in `.ProjectTo{Dest}()` too. The cast is
+a plain cast; `.ToString()` can't be translated to SQL, so the projection compares the value with
+each member instead:
+
+```csharp
+State = (source.State == Status.Active ? "Active" : source.State == Status.Inactive ? "Inactive" : ((int)source.State).ToString())
+```
+
+EF Core turns that into a SQL `CASE`, and it gives the same text as `.ToString()`, including the
+number for a value that isn't a named member. Two kinds of enum can't be reproduced this way and
+are left out of the projection (`AM022`), though the in-memory mapper still uses `.ToString()`: a
+`[Flags]` enum, where a combined value reads `"Read, Write"`, and an enum with two members that
+share a value.
+
+Ordinary implicit C# conversions (`int` widening to `long`, `DateTime` to `DateTimeOffset`, and so
+on) already work without any of this — they're plain C# assignments, not something this generator
+needs to handle specially. An explicit `[MapUsing]` on the same property always overrides the
+automatic conversion — e.g. to map an enum to a specific string label instead of its member name,
+or to project a `[Flags]` enum some other way, since a `[MapUsing]` converter is inlined into the
+projection as-is (translatability is still your responsibility, same as any other `[MapUsing]`).
 
 **Compute a value from a custom method** (`[MapUsing]`) — for a destination property that
 doesn't correspond to any single source property:
@@ -1156,7 +1166,7 @@ object keeps that property's default value. By default each one is an informatio
 easy to miss:
 
 - a `[MapCondition]` without `IncludeInProjection = true` (`AM005`);
-- an automatic `enum` → `string` conversion (`AM022`);
+- an automatic `enum` → `string` conversion for a `[Flags]` enum or one whose members share a value (`AM022`);
 - an `ImmutableArray<T>`/`ObservableCollection<T>` destination (`AM023`);
 - a `[MapUsing]` converter that takes the mapping context (`AM034`);
 - a nested mapping from a referenced project (`AM040`).
@@ -1177,7 +1187,7 @@ public sealed class Order
 ```
 
 The check covers the nested mappings inlined into that projection too. If `Line` → `LineDto`
-converts an enum to string, the `Order` mapping above reports `AM045` for `LineDto.State` at
+converts a `[Flags]` enum to string, the `Order` mapping above reports `AM045` for `LineDto.State` at
 its own `[MapTo]`, and the message names the projection it came through. It's on `[MapFrom]` and
 `[MapBetween]` as well, and a `GenerateReverse` mapping is strict in both directions.
 
@@ -1240,7 +1250,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM019 | Warning | A `[MapDefault]` has no effect: it targets a nested/enumerable property, its value isn't a literal Roslyn can express as an attribute constant, or the property's type can't hold `null`. Remove it, or see `MapDefaultAttribute`'s documentation for what it supports. |
 | AM020 | Warning | `MaxDepth` has no effect: either the destination isn't built via plain mutable-property assignment (a positional record, one with `init`-only properties, or a polymorphic `[MapInclude]` mapping, none of which support the depth-guard mechanism), or no property on the mapping is actually self-recursive. |
 | AM021 | Warning | An explicit `[MapProperty]` source name doesn't resolve — a plain name that isn't a top-level source property, a dotted path with a segment that doesn't exist, or one with a `Nullable<T>` struct as an intermediate segment. Check for a typo, or update the `[MapProperty]` if the source changed. |
-| AM022 | Info | An automatic `enum` → `string` conversion (via `.ToString()`) was left out of the SQL projection — most query providers can't translate it. The imperative mapper still applies it. |
+| AM022 | Info | An automatic `enum` → `string` conversion was left out of the SQL projection because the enum is `[Flags]` or has members that share a value, so the projection can't reproduce `.ToString()`. The imperative mapper still applies it. |
 | AM023 | Info | An `ImmutableArray<T>`/`ObservableCollection<T>` destination property was left out of the SQL projection — not confirmed translatable by SQL query providers. The imperative mapper still materializes it. |
 | AM024 | Warning | `GenerateReverse` was combined with `[MapInclude]`, which isn't supported — reversing a type-switch has no runtime-type signal to switch back on without a discriminator property. The forward mapping is still generated. |
 | AM025 | Error | A `[MapInclude]`'s derived source/destination type doesn't derive from the base mapping's own source/destination — that include was skipped. |

@@ -391,7 +391,8 @@ internal static partial class MappingResolver
                 ConditionAcceptsContext: condition.AcceptsContext,
                 SkipNullSourcePaths: ResolveSkipNullSourcePaths(declaration, destinationProperty, sourcePath ?? new[] { sourceProperty }, propertyDefault, report),
                 InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, condition, destinationProperty, source, destination, report),
-                NullGuardedSourcePaths: NullGuardedPrefixes(sourcePath)));
+                NullGuardedSourcePaths: NullGuardedPrefixes(sourcePath),
+                EnumToStringProjection: resolution.EnumConversion == EnumConversionKind.ToString ? EnumToStringProjectionTemplate(sourceProperty.Type) : null));
         }
 
         foreach (var unknownKeyProperty in explicitCollectionKeys.Keys.Where(name => !visitedDestinationProperties.Contains(name)))

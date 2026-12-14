@@ -1,3 +1,4 @@
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -201,5 +202,35 @@ internal static partial class MappingResolver
 
         element = null!;
         return false;
+    }
+    internal static string? EnumToStringProjectionTemplate(ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } enumType ||
+            enumType.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute"))
+        {
+            return null;
+        }
+
+        var members = enumType.GetMembers()
+            .OfType<IFieldSymbol>()
+            .Where(f => f.HasConstantValue)
+            .ToList();
+
+        if (members.Select(m => m.ConstantValue).Distinct().Count() != members.Count)
+        {
+            return null;
+        }
+
+        var value = InlineConverterSourcePlaceholder;
+        var enumName = enumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var builder = new System.Text.StringBuilder("(");
+        foreach (var member in members)
+        {
+            var memberName = SyntaxFacts.GetKeywordKind(member.Name) == SyntaxKind.None ? member.Name : "@" + member.Name;
+            builder.Append($"{value} == {enumName}.{memberName} ? \"{member.Name}\" : ");
+        }
+
+        builder.Append($"(({underlying.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}){value}).ToString())");
+        return builder.ToString();
     }
 }

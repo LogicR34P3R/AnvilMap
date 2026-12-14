@@ -1,8 +1,8 @@
 namespace AnvilMap.Generator;
 
 // Which built-in conversion PropertyMappingKind.EnumConversion applies. ToUnderlyingType is a
-// numeric cast (projection-safe); ToString is a method call (excluded from SQL projections -
-// see MappingEmitter.Projection.cs).
+// numeric cast; ToString projects as a conditional chain over the enum's members (see
+// MappingResolver.EnumToStringProjectionTemplate).
 internal enum EnumConversionKind
 {
     ToUnderlyingType,

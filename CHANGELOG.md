@@ -50,6 +50,12 @@ All notable changes to this project are documented here. Format based on
   context overloads of `Map`. Code that only calls `IMapper` is unaffected; your own `IMapper`
   implementations (e.g. hand-written test fakes) need to add them. The generated
   `AnvilMapService` implements them.
+- An automatic `enum` → `string` conversion is now part of the SQL projection instead of being
+  left out (`AM022`). The projection compares the value with each member
+  (`x == Status.Active ? "Active" : ...`), which EF Core translates to a SQL `CASE`, and matches
+  `.ToString()`, including the number for an undefined value. `[Flags]` enums and enums whose
+  members share a value are still left out with `AM022`. Projections that used to leave such a
+  property at its default now select the column.
 - `AM035` (context mapping not reachable through `IMapper`) is no longer reported, since it now is.
 - `AM027` is only reported when a derived mapping (or the base) has no two-argument overload to
   delegate to.
