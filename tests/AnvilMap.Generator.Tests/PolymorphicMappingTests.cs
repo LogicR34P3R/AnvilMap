@@ -59,12 +59,12 @@ public class CatDto : AnimalDto
     }
 
     [Fact]
-    public void OmitsTwoArgOverloadAndReportsAM027()
+    public void GeneratesTwoArgOverload_WhenEveryDerivedMappingHasOne()
     {
         var result = GeneratorTestHelper.Run(Source);
 
-        Assert.DoesNotContain("ToAnimalDto(this global::Sample.Animal source, global::Sample.AnimalDto destination)", result.GeneratedSource);
-        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM027" && d.GetMessage().Contains("Animal"));
+        Assert.Contains("ToAnimalDto(this global::Sample.Animal source, global::Sample.AnimalDto destination)", result.GeneratedSource);
+        Assert.DoesNotContain(result.GeneratorDiagnostics, d => d.Id == "AM027");
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
     }
 
@@ -543,7 +543,7 @@ public sealed class DogDto2 : AnimalDto
     }
 
     [Fact]
-    public void DispatcherTwoArg_ThrowsBecauseTwoArgOverloadWasOmitted()
+    public void DispatcherTwoArg_UpdatesTheExistingBaseInstance()
     {
         var result = GeneratorTestHelper.Run(Source);
         Assert.NotNull(result.Assembly);
@@ -560,9 +560,7 @@ public sealed class DogDto2 : AnimalDto
                 new[] { System.Type.MakeGenericMethodParameter(0), System.Type.MakeGenericMethodParameter(1) })!
             .MakeGenericMethod(animalType, animalDtoType);
 
-        var ex = Assert.Throws<System.Reflection.TargetInvocationException>(() =>
-            mapIntoMethod.Invoke(null, new[] { animal, existingDto }));
-        Assert.IsType<InvalidOperationException>(ex.InnerException);
+        Assert.Same(existingDto, mapIntoMethod.Invoke(null, new[] { animal, existingDto }));
     }
 
     [Fact]

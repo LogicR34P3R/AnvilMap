@@ -31,6 +31,15 @@ internal static partial class MappingResolver
         ReportDuplicates((declaration.ExplicitCollectionKeys ?? Array.Empty<ExplicitCollectionKeyMapping>()).GroupBy(x => x.DestinationProperty).ToArray(), "[MapCollectionKey]", declaration.MethodHostSymbol, destination, report);
         ReportDuplicates((declaration.ExplicitIgnores ?? Array.Empty<string>()).GroupBy(x => x).ToArray(), "[MapIgnoreProperty]", declaration.MethodHostSymbol, destination, report);
 
+        var includesReport = report;
+
+        // An abstract destination with includes is never built itself, so its own property
+        // diagnostics would only repeat what each derived mapping reports.
+        if (destination.IsAbstract && declaration.ExplicitIncludes is { Count: > 0 })
+        {
+            report = null;
+        }
+
         var configuration = BuildExplicitConfiguration(graph, declaration);
         var explicitMappings = configuration.Properties;
         var explicitConditions = configuration.Conditions;
@@ -344,7 +353,7 @@ internal static partial class MappingResolver
                 explicitDefaults, source, destination, report);
 
             var collectionKey = explicitCollectionKeys.TryGetValue(destinationProperty.Name, out var explicitCollectionKey)
-                ? ResolveCollectionKey(compilation, declaration, destinationProperty, explicitCollectionKey, resolution, report)
+                ? ResolveCollectionKey(compilation, declaration, destinationProperty, owner.MethodHostSymbol, explicitCollectionKey, resolution, report)
                 : null;
 
             var updateNestedInPlace = declaration.UpdateNestedInPlace &&
@@ -381,7 +390,8 @@ internal static partial class MappingResolver
                 PassContext: passContext,
                 ConditionAcceptsContext: condition.AcceptsContext,
                 SkipNullSourcePaths: ResolveSkipNullSourcePaths(declaration, destinationProperty, sourcePath ?? new[] { sourceProperty }, propertyDefault, report),
-                InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, condition, destinationProperty, source, destination, report)));
+                InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, condition, destinationProperty, source, destination, report),
+                NullGuardedSourcePaths: NullGuardedPrefixes(sourcePath)));
         }
 
         foreach (var unknownKeyProperty in explicitCollectionKeys.Keys.Where(name => !visitedDestinationProperties.Contains(name)))
@@ -432,17 +442,18 @@ internal static partial class MappingResolver
 
         MarkReferencedMappings(graph, properties);
 
-        var hasParameterlessConstructor = destination.InstanceConstructors
+        var destinationIsAbstract = destination.IsAbstract;
+        var hasParameterlessConstructor = !destinationIsAbstract && destination.InstanceConstructors
             .Any(c => c.Parameters.Length == 0);
 
         // No parameterless constructor (e.g. a positional record): try to find a constructor
         // whose parameters all correspond to properties already resolved above, so
         // MappingEmitter can build `new Dest(args...)` instead of skipping the mapping (AM006).
-        var constructorParameterProperties = hasParameterlessConstructor
+        var constructorParameterProperties = hasParameterlessConstructor || destinationIsAbstract
             ? null
             : TryMatchConstructor(destination, properties);
 
-        var includes = ResolveIncludes(compilation, graph, declaration, report);
+        var includes = ResolveIncludes(compilation, graph, declaration, includesReport);
 
         return new MappingModel(
             declaration.Source,
@@ -452,7 +463,10 @@ internal static partial class MappingResolver
             declaration.MaxDepth,
             constructorParameterProperties,
             includes,
-            declaration.Context);
+            declaration.Context,
+            declaration.CustomMethodName,
+            destinationIsAbstract,
+            declaration.ReplaceOnTypeMismatch);
     }
 
     // Flags a destination property named by more than one instance of the same property-level
@@ -594,6 +608,22 @@ internal static partial class MappingResolver
         for (var current = type; current is not null; current = current.BaseType)
         {
             foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (!property.IsStatic && seen.Add(property.Name))
+                {
+                    yield return property;
+                }
+            }
+        }
+
+        if (type.TypeKind != TypeKind.Interface)
+        {
+            yield break;
+        }
+
+        foreach (var inherited in type.AllInterfaces)
+        {
+            foreach (var property in inherited.GetMembers().OfType<IPropertySymbol>())
             {
                 if (!property.IsStatic && seen.Add(property.Name))
                 {

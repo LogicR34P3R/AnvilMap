@@ -23,6 +23,7 @@
          projects referencing this still target net8.0. 9.0.19 is the latest version that still
          has a net8.0 asset group. -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.19" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="9.0.19" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="9.0.19" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.9.0" />
 
@@ -32,6 +33,7 @@
          older real consumer's compiler host. -->
     <PackageVersion Include="System.Collections.Immutable" Version="9.0.0" />
 
+    <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.0" />
   </ItemGroup>

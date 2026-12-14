@@ -54,4 +54,14 @@ internal sealed record PropertyMappingModel(
     // Set only with [MapCondition(IncludeInProjection = true)] and an inlinable one-arg condition.
     string? InlinedConditionProjectionTemplate = null,
     // Set only for Kind == Nested/Enumerable when the called mapping was generated in a referenced project.
-    ReferencedMapping? ReferencedMapping = null);
+    ReferencedMapping? ReferencedMapping = null,
+    string? CalledMethodName = null,
+    // The nested/element two-arg overload can return a new instance (OnTypeMismatch = Replace).
+    bool UpdateInPlaceMayReplace = false,
+    // Flattened-path prefixes that are nullable references, null-checked before reading the path.
+    IReadOnlyList<string>? NullGuardedSourcePaths = null)
+{
+    public string NestedMethodName => CalledMethodName ?? "To" + DestinationType.SimpleName;
+
+    public string ElementMethodName => CalledMethodName ?? "To" + ElementDestinationType!.SimpleName;
+}

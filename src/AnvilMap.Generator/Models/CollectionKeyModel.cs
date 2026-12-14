@@ -1,9 +1,17 @@
+using System.Collections.Generic;
+
 namespace AnvilMap.Generator;
 
-// KeyNullable: the destination key type can hold null, which Dictionary<TKey,_> rejects as a key.
 internal sealed record CollectionKeyModel(
+    IReadOnlyList<CollectionKeyPart> Parts,
+    bool RemoveUnmatched,
+    string? MatchMethodName = null,
+    TypeModel? MatchMethodHost = null,
+    bool MatchAcceptsContext = false);
+
+// KeyNullable: the destination key type can hold null, which Dictionary<TKey,_> rejects as a key.
+internal sealed record CollectionKeyPart(
     string SourceElementKey,
     string DestinationElementKey,
     TypeModel KeyType,
-    bool KeyNullable,
-    bool RemoveUnmatched);
+    bool KeyNullable);

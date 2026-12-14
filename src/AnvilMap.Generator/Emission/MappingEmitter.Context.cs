@@ -6,28 +6,115 @@ namespace AnvilMap.Generator;
 
 internal static partial class MappingEmitter
 {
-    private static List<MappingModel> ReportContextMappingsNotDispatchable(List<MappingModel> mappings, Action<Diagnostic>? report)
+    private static void EmitContextDispatchTables(CodeWriter writer, IReadOnlyCollection<MappingModel> contextMappings, ConsumerCapabilities capabilities)
     {
-        var dispatchable = new List<MappingModel>(mappings.Count);
+        var useFrozenDictionary = capabilities.CanUseFrozenDictionary;
+        var dictionary = useFrozenDictionary ? "FrozenDictionary" : "Dictionary";
+        var freeze = useFrozenDictionary ? ".ToFrozenDictionary()" : "";
+        var nullable = capabilities.UseNullableReferenceTypes ? "?" : "";
+        var nullValue = capabilities.UseNullableReferenceTypes ? "null!" : "null";
 
-        foreach (var mapping in mappings)
+        writer.WriteLine($"private static readonly {dictionary}<(Type Source, Type Destination), Func<object, object, object>> _mapWithContext =");
+        using (writer.Indent())
         {
-            if (mapping.Context is null)
+            writer.WriteLine("new Dictionary<(Type, Type), Func<object, object, object>>");
+            using (writer.Block(closeSuffix: $"{freeze};"))
             {
-                dispatchable.Add(mapping);
-                continue;
-            }
+                foreach (var mapping in contextMappings)
+                {
+                    var source = mapping.Source.FullyQualifiedName;
+                    var destination = mapping.Destination.FullyQualifiedName;
+                    var context = ContextCast(mapping, "c");
 
-            report?.Invoke(Diagnostic.Create(
-                Diagnostics.ContextMappingNotDispatchable,
-                Location.None,
-                mapping.Source.DisplayName,
-                mapping.Destination.DisplayName,
-                mapping.Context.DisplayName,
-                $"To{mapping.Destination.SimpleName}"));
+                    writer.WriteLine($"[(typeof({source}), typeof({destination}))] = (s, c) => (({source})s).{mapping.MethodName}({context}),");
+
+                    if (mapping.Includes is { Count: > 0 } includes)
+                    {
+                        foreach (var include in includes)
+                        {
+                            writer.WriteLine($"[(typeof({include.DerivedSource.FullyQualifiedName}), typeof({destination}))] = (s, c) => (({source})s).{mapping.MethodName}({context}),");
+                        }
+                    }
+                }
+            }
         }
 
-        return dispatchable;
+        writer.WriteLine();
+
+        writer.WriteLine($"private static readonly {dictionary}<(Type Source, Type Destination), Func<object, object, object, object>> _mapIntoWithContext =");
+        using (writer.Indent())
+        {
+            writer.WriteLine("new Dictionary<(Type, Type), Func<object, object, object, object>>");
+            using (writer.Block(closeSuffix: $"{freeze};"))
+            {
+                foreach (var mapping in contextMappings)
+                {
+                    if (!mapping.SupportsUpdateInPlace)
+                    {
+                        continue;
+                    }
+
+                    var source = mapping.Source.FullyQualifiedName;
+                    var destination = mapping.Destination.FullyQualifiedName;
+
+                    writer.WriteLine($"[(typeof({source}), typeof({destination}))] = (s, d, c) => (({source})s).{mapping.MethodName}(({destination})d, {ContextCast(mapping, "c")}),");
+                }
+            }
+        }
+
+        writer.WriteLine();
+
+        writer.WriteLine("private static Exception ContextMismatch(object context, Type expected, Type source, Type destination)");
+        using (writer.Indent())
+        {
+            writer.WriteLine("=> new InvalidOperationException(\"The mapping from '\" + source + \"' to '\" + destination + \"' needs a context of type '\" + expected + \"', but was given a '\" + context.GetType() + \"'.\");");
+        }
+
+        writer.WriteLine();
+
+        writer.Summary("Used by the generic dispatcher of this and referencing projects; call <see cref=\"global::AnvilMap.IMapper\"/> instead.");
+        writer.WriteLine(EditorBrowsableNever);
+        writer.WriteLine($"public static bool {GeneratorConstants.TryMapWithContextMethod}(object source, Type destinationType, object context, out object{nullable} result)");
+        using (writer.Block())
+        {
+            writer.WriteLine("if (_mapWithContext.TryGetValue((source.GetType(), destinationType), out var mapper))");
+            using (writer.Block())
+            {
+                writer.WriteLine("result = mapper(source, context);");
+                writer.WriteLine("return true;");
+            }
+
+            writer.WriteLine();
+            writer.WriteLine($"result = {nullValue};");
+            writer.WriteLine("return false;");
+        }
+
+        writer.WriteLine();
+
+        writer.Summary("Used by the generic dispatcher of this and referencing projects; call <see cref=\"global::AnvilMap.IMapper\"/> instead.");
+        writer.WriteLine(EditorBrowsableNever);
+        writer.WriteLine($"public static bool {GeneratorConstants.TryMapIntoWithContextMethod}(object source, object destination, object context, out object{nullable} result)");
+        using (writer.Block())
+        {
+            writer.WriteLine("if (_mapIntoWithContext.TryGetValue((source.GetType(), destination.GetType()), out var mapper))");
+            using (writer.Block())
+            {
+                writer.WriteLine("result = mapper(source, destination, context);");
+                writer.WriteLine("return true;");
+            }
+
+            writer.WriteLine();
+            writer.WriteLine($"result = {nullValue};");
+            writer.WriteLine("return false;");
+        }
+
+        writer.WriteLine();
+    }
+
+    private static string ContextCast(MappingModel mapping, string variable)
+    {
+        var context = mapping.Context!.FullyQualifiedName;
+        return $"{variable} is {context} typedContext ? typedContext : throw ContextMismatch({variable}, typeof({context}), typeof({mapping.Source.FullyQualifiedName}), typeof({mapping.Destination.FullyQualifiedName}))";
     }
 
     private static string ContextParameter(MappingModel mapping)

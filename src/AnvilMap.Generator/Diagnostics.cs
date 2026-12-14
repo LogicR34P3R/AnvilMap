@@ -226,7 +226,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor TwoArgMapperOmittedPolymorphic = new(
         id: "AM027",
         title: "Two-argument mapper omitted for a polymorphic [MapInclude] mapping",
-        messageFormat: "The two-argument '{2}(source, destination)' overload (and the IMapper .Map(source, destination) overload) were omitted for '{0}' -> '{1}' because it's a polymorphic [MapInclude] mapping - there's no way to populate a caller-supplied '{1}' instance as if it were a derived instance instead. Use '{2}(source)' or Map<TDestination>(source) instead.",
+        messageFormat: "The two-argument '{2}(source, destination)' overload (and the IMapper .Map(source, destination) overload) were omitted for '{0}' -> '{1}' because it's a polymorphic [MapInclude] mapping and one of its derived mappings (or the base mapping itself) has no two-argument overload to delegate to - its destination has init-only properties or is built through a constructor. Use '{2}(source)' or Map<TDestination>(source) instead.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
@@ -287,14 +287,6 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 
-    public static readonly DiagnosticDescriptor ContextMappingNotDispatchable = new(
-        id: "AM035",
-        title: "Mapping with a context isn't reachable through the generic dispatcher or IMapper",
-        messageFormat: "'{0}' -> '{1}' takes a '{2}' context, so GeneratedMappings.Map and IMapper don't cover it - call '{3}(source, context)' directly",
-        category: "AnvilMap",
-        defaultSeverity: DiagnosticSeverity.Info,
-        isEnabledByDefault: true);
-
     public static readonly DiagnosticDescriptor MapConditionProjectionNotEligible = new(
         id: "AM037",
         title: "[MapCondition] IncludeInProjection couldn't be applied",
@@ -327,11 +319,43 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor InvalidMethodName = new(
+        id: "AM041",
+        title: "MethodName isn't a valid C# identifier",
+        messageFormat: "The {0} '{1}' for '{2}' -> '{3}' isn't a valid C# identifier, so the default name '{4}' is used instead",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MethodNameConflict = new(
+        id: "AM042",
+        title: "Two mappings from the same source generate the same method name",
+        messageFormat: "'{0}' -> '{1}' and '{0}' -> '{2}' would both generate '{3}()' on '{0}', which C# can't tell apart. Set MethodName (or ReverseMethodName for a GenerateReverse mapping) on one of them. '{0}' -> '{1}' was skipped.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ReverseMethodNameWithoutReverse = new(
+        id: "AM043",
+        title: "ReverseMethodName has no effect without GenerateReverse",
+        messageFormat: "The ReverseMethodName '{0}' for '{1}' -> '{2}' has no effect because GenerateReverse isn't set",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor DefaultOverridesSkipNull = new(
         id: "AM036",
         title: "[MapDefault] takes precedence over SkipNullSourceValues",
         messageFormat: "Property '{0}' on '{1}' -> '{2}' has a [MapDefault], so a null source value is replaced by the default instead of being skipped by SkipNullSourceValues",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MapIncludeDerivedMappingSkipped = new(
+        id: "AM044",
+        title: "[MapInclude] derived mapping wasn't generated",
+        messageFormat: "The [MapInclude] naming '{0}' -> '{1}' on '{2}' -> '{3}' was skipped because the '{0}' -> '{1}' mapping itself wasn't generated (see the diagnostic reported for it), so a '{0}' would not map to a '{1}'",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 }

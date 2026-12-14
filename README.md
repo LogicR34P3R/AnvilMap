@@ -17,7 +17,8 @@ reference; each section below links straight to its part of it.
 - **No runtime reflection** — every mapping method is plain, direct C# emitted at compile time.
 - **EF Core-translatable SQL projections** — `ProjectTo{Dest}()` builds an
   `Expression<Func<TSource,TDest>>` from inlined object initializers, not method calls, so it
-  actually translates to SQL.
+  actually translates to SQL. Generic code can use `ProjectedTo<TViewModel>()` (also on `IMapper`)
+  to get the same projection by type.
 - **Two-way mapping** — `GenerateReverse = true` for the quick path, or independent `[MapTo]` +
   `[MapFrom]` when each direction needs its own condition/converter/default.
 - **Polymorphic mapping** (`[MapInclude]`) — a base mapping dispatches on the source's runtime
@@ -31,7 +32,8 @@ reference; each section below links straight to its part of it.
   `[MapDefault]`, and automatic dotted-path matching (`HomeAddressCity` → `source.HomeAddress.City`).
   A condition can also be kept in the SQL projection as a `CASE` (`IncludeInProjection`).
 - **Updating existing objects** — map onto an EF Core entity you already loaded: collections
-  matched by key (`[MapCollectionKey]`), nested objects updated in place (`UpdateNestedInPlace`),
+  matched by a single or composite key, or by your own match method (`[MapCollectionKey]`;
+  see [which one to use](USAGE.md#which-one-to-use)), nested objects updated in place (`UpdateNestedInPlace`),
   and partial updates that skip `null` source values (`SkipNullSourceValues`).
 - **Typed mapping context** (`Context = typeof(T)`) — pass runtime state or services into
   converters and conditions, without static state.
@@ -242,6 +244,8 @@ reasoning and measured numbers.
 - `samples/AnvilMap.Sample.Aot` — a small, EF-Core-free console app that publishes and runs under Native AOT (`dotnet publish -r <rid>`, `PublishAot` is set in the project) — see the Native AOT section above.
 - `tests/AnvilMap.Generator.Tests` — generator unit tests driven via `CSharpGeneratorDriver`.
 - `tests/AnvilMap.CodeFixes.Tests` — code-fix tests driven via an `AdhocWorkspace` running the real generator.
+- `tests/AnvilMap.ProjectionTranslationTests` — generated projections run through EF Core against SQLite.
+- `tests/AnvilMap.SqlServerProjectionTests` — the same projections against a real SQL Server: each one's results must match the in-memory mapper, and its SQL must match a reviewed snapshot in `Snapshots/`. Starts SQL Server in Docker (Testcontainers), or uses an existing server from `ANVILMAP_SQLSERVER_CONNECTION`; skipped when neither is available. After an intended SQL change, rerun with `ANVILMAP_UPDATE_SNAPSHOTS=1` and review the diff.
 - `benchmarks/AnvilMap.Benchmarks` — BenchmarkDotNet throughput/startup/SQL-projection comparison against AutoMapper.
 - `benchmarks/AnvilMap.Benchmarks.ParityTests` — correctness (and SQL-translation) checks that must pass before the benchmark numbers above mean anything.
 
@@ -251,6 +255,7 @@ reasoning and measured numbers.
 dotnet build AnvilMap.sln
 dotnet test tests/AnvilMap.Generator.Tests
 dotnet test tests/AnvilMap.CodeFixes.Tests
+dotnet test tests/AnvilMap.SqlServerProjectionTests   # needs Docker running
 dotnet run --project samples/AnvilMap.Sample
 dotnet publish samples/AnvilMap.Sample.Aot -r <rid>   # e.g. win-x64, linux-x64, osx-arm64
 ```

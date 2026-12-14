@@ -35,7 +35,7 @@ internal static partial class MappingEmitter
         var useNullableReferenceTypes = capabilities.UseNullableReferenceTypes;
         var source = mapping.Source.FullyQualifiedName;
         var destination = mapping.Destination.FullyQualifiedName;
-        var methodName = $"To{mapping.Destination.SimpleName}";
+        var methodName = mapping.MethodName;
         var (oneArgSummary, twoArgSummary) = BuildMappingSummaries(mapping);
         var contextParameter = ContextParameter(mapping);
         var contextArgument = ContextArgument(mapping);
@@ -235,8 +235,9 @@ internal static partial class MappingEmitter
     }
 
     // Emits a public one-arg dispatcher (`source switch { Dog d => d.ToDogDto(), ..., _ =>
-    // source.ToAnimalDtoBase() }`) plus a private base-case helper - never a two-arg overload
-    // (AM027). Self-recursion (MaxDepth) isn't threaded through the base helper; see AM020.
+    // source.ToAnimalDtoBase() }`) plus a private base-case helper (none for an abstract destination),
+    // and a two-arg overload when every derived mapping has one (else AM027). Self-recursion
+    // (MaxDepth) isn't threaded through the base helper; see AM020.
     private static void EmitPolymorphicMapping(
         CodeWriter writer,
         MappingModel mapping,
@@ -248,14 +249,19 @@ internal static partial class MappingEmitter
         bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
     {
-        report?.Invoke(Diagnostic.Create(
-            Diagnostics.TwoArgMapperOmittedPolymorphic,
-            Location.None,
-            mapping.Source.DisplayName,
-            mapping.Destination.DisplayName,
-            methodName));
+        if (!mapping.SupportsUpdateInPlace)
+        {
+            report?.Invoke(Diagnostic.Create(
+                Diagnostics.TwoArgMapperOmittedPolymorphic,
+                Location.None,
+                mapping.Source.DisplayName,
+                mapping.Destination.DisplayName,
+                methodName));
+        }
 
         var baseMethodName = $"{methodName}Base";
+        var baseContext = mapping.Context is null ? "" : "context";
+        var noInclude = $"throw new global::System.InvalidOperationException(\"No [MapInclude] on the mapping from '{EscapeString(mapping.Source.DisplayName)}' to '{EscapeString(mapping.Destination.DisplayName)}' covers '\" + source.GetType() + \"'.\")";
 
         writer.Summary(oneArgSummary);
         writer.WriteLine($"public static {destination} {methodName}(this {source} source{ContextParameter(mapping)})");
@@ -266,17 +272,106 @@ internal static partial class MappingEmitter
             {
                 foreach (var include in includes)
                 {
-                    writer.WriteLine($"{include.DerivedSource.FullyQualifiedName} d => d.To{include.DerivedDestination.SimpleName}({(include.PassContext ? "context" : "")}),");
+                    writer.WriteLine($"{include.DerivedSource.FullyQualifiedName} d => d.{include.MethodName}({(include.PassContext ? "context" : "")}),");
                 }
 
-                writer.WriteLine($"_ => source.{baseMethodName}({(mapping.Context is null ? "" : "context")})");
+                writer.WriteLine(mapping.DestinationIsAbstract
+                    ? $"_ => {noInclude}"
+                    : $"_ => source.{baseMethodName}({baseContext})");
             }
         }
 
         writer.WriteLine();
 
-        EmitPolymorphicBaseMethod(writer, mapping, source, destination, baseMethodName, useNullableReferenceTypes, report);
+        if (mapping.SupportsUpdateInPlace)
+        {
+            EmitPolymorphicUpdateInPlace(writer, mapping, includes, source, destination, methodName, baseMethodName, noInclude, useNullableReferenceTypes);
+        }
+
+        if (!mapping.DestinationIsAbstract)
+        {
+            EmitPolymorphicBaseMethod(writer, mapping, source, destination, baseMethodName, useNullableReferenceTypes, report);
+        }
     }
+
+    private static void EmitPolymorphicUpdateInPlace(
+        CodeWriter writer,
+        MappingModel mapping,
+        IReadOnlyList<PolymorphicIncludeModel> includes,
+        string source,
+        string destination,
+        string methodName,
+        string baseMethodName,
+        string noInclude,
+        bool useNullableReferenceTypes)
+    {
+        var (_, twoArgSummary) = BuildMappingSummaries(mapping);
+        var baseContext = mapping.Context is null ? "" : "context";
+
+        writer.Summary(twoArgSummary + (mapping.ReplaceOnTypeMismatch
+            ? " If the instance isn't of the type the source maps to, returns a new instance of that type instead."
+            : " Throws <see cref=\"global::System.InvalidOperationException\"/> if the instance isn't of the type the source maps to."));
+        writer.WriteLine($"public static {destination} {methodName}(this {source} source, {destination} destination{ContextParameter(mapping)})");
+        using (writer.Block())
+        {
+            writer.WriteLine("switch (source)");
+            using (writer.Block())
+            {
+                for (var i = 0; i < includes.Count; i++)
+                {
+                    var include = includes[i];
+                    var derivedSource = include.DerivedSource.FullyQualifiedName;
+                    var derivedDestination = include.DerivedDestination.FullyQualifiedName;
+                    var exactType = include.DerivedIsPolymorphic ? "" : $" && destination.GetType() == typeof({derivedDestination})";
+                    var context = include.PassContext ? ", context" : "";
+
+                    writer.WriteLine($"case {derivedSource} source{i}:");
+                    using (writer.Indent())
+                    {
+                        writer.WriteLine($"if (destination is {derivedDestination} destination{i}{exactType})");
+                        using (writer.Indent())
+                        {
+                            writer.WriteLine($"return source{i}.{include.MethodName}(destination{i}{context});");
+                        }
+
+                        writer.WriteLine(mapping.ReplaceOnTypeMismatch
+                            ? $"return source{i}.{include.MethodName}({(include.PassContext ? "context" : "")});"
+                            : TypeMismatchThrow(derivedDestination));
+                    }
+                }
+
+                writer.WriteLine("default:");
+                using (writer.Indent())
+                {
+                    if (mapping.DestinationIsAbstract)
+                    {
+                        writer.WriteLine($"{noInclude};");
+                    }
+                    else
+                    {
+                        writer.WriteLine($"if (destination.GetType() != typeof({destination}))");
+                        using (writer.Indent())
+                        {
+                            writer.WriteLine(mapping.ReplaceOnTypeMismatch
+                                ? $"return source.{baseMethodName}({baseContext});"
+                                : TypeMismatchThrow(destination));
+                        }
+
+                        EmitAssignments(writer, mapping.Properties, useNullableReferenceTypes);
+                        writer.WriteLine("return destination;");
+                    }
+                }
+            }
+        }
+
+        writer.WriteLine();
+    }
+
+    private static string TypeMismatchThrow(string expectedDestination)
+        => $"throw new global::System.InvalidOperationException(\"Can't update a '\" + destination.GetType() + \"' from a '\" + source.GetType() + \"', which maps to '\" + typeof({expectedDestination}) + \"'. Map to a new instance, or set OnTypeMismatch = TypeMismatchBehavior.Replace to have one returned.\");";
+
+    private static string EscapeString(string value)
+        => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
 
     private static void EmitPolymorphicBaseMethod(
         CodeWriter writer,
@@ -382,13 +477,13 @@ internal static partial class MappingEmitter
 
             if (!isRecursive && property.CollectionKey is not null)
             {
-                EmitGuarded(writer, BuildPropertyGuard(property), () => EmitKeyedCollectionUpdate(writer, property, useNullableReferenceTypes));
+                EmitGuarded(writer, BuildStatementGuard(property), () => EmitKeyedCollectionUpdate(writer, property, useNullableReferenceTypes));
                 continue;
             }
 
             if (!isRecursive && property.UpdateNestedInPlace)
             {
-                EmitGuarded(writer, BuildPropertyGuard(property), () => EmitNestedUpdateInPlace(writer, property, useNullableReferenceTypes));
+                EmitGuarded(writer, BuildStatementGuard(property), () => EmitNestedUpdateInPlace(writer, property, useNullableReferenceTypes));
                 continue;
             }
 
@@ -450,6 +545,7 @@ internal static partial class MappingEmitter
         => property.Kind == PropertyMappingKind.Enumerable &&
            !property.DestinationIsInitOnly &&
            !property.SourceIsNullable &&
+           property.NullGuardedSourcePaths is null &&
            property.SourceCountAccessor != SourceCountAccessor.None &&
            property.DestinationCollectionShape is CollectionShape.List or CollectionShape.Array &&
            property.ElementSourceType is not null &&
@@ -460,7 +556,7 @@ internal static partial class MappingEmitter
     {
         var countExpr = $"source.{property.SourcePropertyName}.{(property.SourceCountAccessor == SourceCountAccessor.Length ? "Length" : "Count")}";
         var elementType = property.ElementDestinationType!.FullyQualifiedName;
-        var elementValue = $"source.{property.SourcePropertyName}[i].To{property.ElementDestinationType.SimpleName}({ContextOnly(property)})";
+        var elementValue = $"source.{property.SourcePropertyName}[i].{property.ElementMethodName}({ContextOnly(property)})";
         var destinationProperty = property.DestinationPropertyName;
 
         EmitGuarded(writer, BuildPropertyGuard(property), () =>
@@ -495,6 +591,16 @@ internal static partial class MappingEmitter
         => property.SkipNullSourcePaths is { Count: > 0 } paths
             ? string.Join(" && ", paths.Select(path => $"source.{path} != null"))
             : null;
+
+    // An update in place leaves the destination alone when a nullable segment of its source path is null.
+    private static string? BuildStatementGuard(PropertyMappingModel property)
+    {
+        var guards = new[] { NullPathCheck(property, "source") is { } check ? $"!({check})" : null, BuildPropertyGuard(property) }
+            .Where(guard => guard is not null)
+            .ToList();
+
+        return guards.Count > 0 ? string.Join(" && ", guards) : null;
+    }
 
     private static string? BuildPropertyGuard(PropertyMappingModel property)
     {
@@ -552,19 +658,22 @@ internal static partial class MappingEmitter
     // nullable warning; dropped entirely (not just no-op'd) when useNullableReferenceTypes is
     // false, since the `!` syntax itself needs C# 8+.
     private static string? BuildRecursiveValueExpression(PropertyMappingModel property, bool useNullableReferenceTypes)
+        => WithNullPathCheck(property, BuildRecursiveValueExpressionCore(property, useNullableReferenceTypes), useNullableReferenceTypes);
+
+    private static string? BuildRecursiveValueExpressionCore(PropertyMappingModel property, bool useNullableReferenceTypes)
         => property.Kind switch
         {
             PropertyMappingKind.Nested =>
                 property.SourceIsNullable
-                    ? $"source.{property.SourcePropertyName}?.To{property.DestinationType.SimpleName}(new {property.DestinationType.FullyQualifiedName}(), depth + 1{ContextSuffix(property)}){(useNullableReferenceTypes ? "!" : "")}"
-                    : $"source.{property.SourcePropertyName}.To{property.DestinationType.SimpleName}(new {property.DestinationType.FullyQualifiedName}(), depth + 1{ContextSuffix(property)})",
+                    ? $"source.{property.SourcePropertyName}?.{property.NestedMethodName}(new {property.DestinationType.FullyQualifiedName}(), depth + 1{ContextSuffix(property)}){(useNullableReferenceTypes ? "!" : "")}"
+                    : $"source.{property.SourcePropertyName}.{property.NestedMethodName}(new {property.DestinationType.FullyQualifiedName}(), depth + 1{ContextSuffix(property)})",
 
             PropertyMappingKind.Enumerable when property.ElementDestinationType is not null =>
                 property.DestinationCollectionShape switch
                 {
                     CollectionShape.ObservableCollection => BuildRecursiveObservableCollectionValue(property),
                     CollectionShape.ImmutableArray => BuildRecursiveImmutableArrayValue(property),
-                    _ => $"source.{property.SourcePropertyName}{(property.SourceIsNullable ? "?." : ".")}Select(x => x.To{property.ElementDestinationType.SimpleName}(new {property.ElementDestinationType.FullyQualifiedName}(), depth + 1{ContextSuffix(property)})).{MaterializeCall(property.DestinationCollectionShape)}"
+                    _ => $"source.{property.SourcePropertyName}{(property.SourceIsNullable ? "?." : ".")}Select(x => x.{property.ElementMethodName}(new {property.ElementDestinationType.FullyQualifiedName}(), depth + 1{ContextSuffix(property)})).{MaterializeCall(property.DestinationCollectionShape)}"
                 },
 
             _ => null
@@ -572,7 +681,7 @@ internal static partial class MappingEmitter
 
     private static string BuildRecursiveObservableCollectionValue(PropertyMappingModel property)
     {
-        var elements = $"source.{property.SourcePropertyName}.Select(x => x.To{property.ElementDestinationType!.SimpleName}(new {property.ElementDestinationType.FullyQualifiedName}(), depth + 1{ContextSuffix(property)}))";
+        var elements = $"source.{property.SourcePropertyName}.Select(x => x.{property.ElementMethodName}(new {property.ElementDestinationType!.FullyQualifiedName}(), depth + 1{ContextSuffix(property)}))";
         var construction = $"new {property.DestinationType.FullyQualifiedName}({elements})";
 
         return property.SourceIsNullable
@@ -582,7 +691,7 @@ internal static partial class MappingEmitter
 
     private static string BuildRecursiveImmutableArrayValue(PropertyMappingModel property)
     {
-        var materialized = $"source.{property.SourcePropertyName}.Select(x => x.To{property.ElementDestinationType!.SimpleName}(new {property.ElementDestinationType.FullyQualifiedName}(), depth + 1{ContextSuffix(property)})).ToImmutableArray()";
+        var materialized = $"source.{property.SourcePropertyName}.Select(x => x.{property.ElementMethodName}(new {property.ElementDestinationType!.FullyQualifiedName}(), depth + 1{ContextSuffix(property)})).ToImmutableArray()";
 
         return property.SourceIsNullable
             ? $"source.{property.SourcePropertyName} is null ? global::System.Collections.Immutable.ImmutableArray<{property.ElementDestinationType.FullyQualifiedName}>.Empty : {materialized}"
@@ -590,6 +699,24 @@ internal static partial class MappingEmitter
     }
 
     private static string? BuildValueExpression(PropertyMappingModel property, bool useNullableReferenceTypes)
+        => WithNullPathCheck(property, BuildValueExpressionCore(property, useNullableReferenceTypes), useNullableReferenceTypes);
+
+    private static string? WithNullPathCheck(PropertyMappingModel property, string? value, bool useNullableReferenceTypes)
+        => value is null || NullPathCheck(property, "source") is not { } check
+            ? value
+            : $"({check} ? {NullPathFallback(property, useNullableReferenceTypes)} : {value})";
+
+    // SkipNullSourceValues already guards every nullable segment of an assignment, leaving the
+    // destination unchanged; a projection builds a new object, so it always needs the check.
+    private static string? NullPathCheck(PropertyMappingModel property, string sourceExpr, bool evenWithSkipNull = false)
+        => property.NullGuardedSourcePaths is { Count: > 0 } paths && (evenWithSkipNull || property.SkipNullSourcePaths is null)
+            ? string.Join(" || ", paths.Select(path => $"{sourceExpr}.{path} == null"))
+            : null;
+
+    private static string NullPathFallback(PropertyMappingModel property, bool useNullableReferenceTypes)
+        => property.DefaultValueLiteral ?? $"default({property.DestinationType.FullyQualifiedName}){(useNullableReferenceTypes && !property.DestinationType.FullyQualifiedName.EndsWith("?") ? "!" : "")}";
+
+    private static string? BuildValueExpressionCore(PropertyMappingModel property, bool useNullableReferenceTypes)
     {
         var value = property.Kind switch
         {
@@ -598,8 +725,8 @@ internal static partial class MappingEmitter
 
             PropertyMappingKind.Nested =>
                 property.SourceIsNullable
-                    ? $"source.{property.SourcePropertyName}?.To{property.DestinationType.SimpleName}({ContextOnly(property)}){(useNullableReferenceTypes ? "!" : "")}"
-                    : $"source.{property.SourcePropertyName}.To{property.DestinationType.SimpleName}({ContextOnly(property)})",
+                    ? $"source.{property.SourcePropertyName}?.{property.NestedMethodName}({ContextOnly(property)}){(useNullableReferenceTypes ? "!" : "")}"
+                    : $"source.{property.SourcePropertyName}.{property.NestedMethodName}({ContextOnly(property)})",
 
             PropertyMappingKind.Enumerable =>
                 EmitEnumerableImperativeValue(property),
@@ -647,7 +774,7 @@ internal static partial class MappingEmitter
             return $"source.{property.SourcePropertyName}{accessor}{materialize}";
         }
 
-        return $"source.{property.SourcePropertyName}{accessor}Select(x => x.To{property.ElementDestinationType.SimpleName}({ContextOnly(property)})).{materialize}";
+        return $"source.{property.SourcePropertyName}{accessor}Select(x => x.{property.ElementMethodName}({ContextOnly(property)})).{materialize}";
     }
 
     // No BCL extension materializes into ObservableCollection<T> - needs a wrapping constructor
@@ -657,7 +784,7 @@ internal static partial class MappingEmitter
     {
         var elements = property.ElementSourceType!.FullyQualifiedName == property.ElementDestinationType!.FullyQualifiedName
             ? $"source.{property.SourcePropertyName}"
-            : $"source.{property.SourcePropertyName}.Select(x => x.To{property.ElementDestinationType.SimpleName}({ContextOnly(property)}))";
+            : $"source.{property.SourcePropertyName}.Select(x => x.{property.ElementMethodName}({ContextOnly(property)}))";
 
         var construction = $"new {property.DestinationType.FullyQualifiedName}({elements})";
 
@@ -674,7 +801,7 @@ internal static partial class MappingEmitter
     {
         var elements = property.ElementSourceType!.FullyQualifiedName == property.ElementDestinationType!.FullyQualifiedName
             ? $"source.{property.SourcePropertyName}"
-            : $"source.{property.SourcePropertyName}.Select(x => x.To{property.ElementDestinationType.SimpleName}({ContextOnly(property)}))";
+            : $"source.{property.SourcePropertyName}.Select(x => x.{property.ElementMethodName}({ContextOnly(property)}))";
 
         var materialized = $"{elements}.ToImmutableArray()";
 

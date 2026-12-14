@@ -48,4 +48,13 @@ public sealed class MapBetweenAttribute : Attribute
 
     /// <summary>See <see cref="MapToAttribute.Context"/> - behaves identically here.</summary>
     public Type? Context { get; set; }
+
+    /// <summary>See <see cref="MapToAttribute.MethodName"/> - behaves identically here.</summary>
+    public string? MethodName { get; set; }
+
+    /// <summary>See <see cref="MapToAttribute.ReverseMethodName"/> - behaves identically here.</summary>
+    public string? ReverseMethodName { get; set; }
+
+    /// <summary>See <see cref="MapToAttribute.OnTypeMismatch"/> - behaves identically here.</summary>
+    public TypeMismatchBehavior OnTypeMismatch { get; set; }
 }

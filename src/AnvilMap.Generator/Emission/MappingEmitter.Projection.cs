@@ -15,8 +15,9 @@ internal static partial class MappingEmitter
         MappingModel mapping,
         Dictionary<(string Source, string Destination), MappingModel> byPair,
         HashSet<(string Source, string Destination)> mappingsWithOrphanedNestedReference,
+        IReadOnlyDictionary<(string Source, string Destination), string> projectionFieldNames,
         List<string> projectionFieldInitializers,
-        List<(string Type, string Name)> projectionFields,
+        List<ProjectionField> projectionFields,
         HashSet<string> destinationTypesUsingBind,
         bool useNullableReferenceTypes,
         System.Action<Diagnostic>? report)
@@ -54,13 +55,7 @@ internal static partial class MappingEmitter
 
         var source = mapping.Source.FullyQualifiedName;
         var destination = mapping.Destination.FullyQualifiedName;
-        var simpleName = mapping.Destination.SimpleName;
-
-        // Qualified by source *and* destination simple name - the destination's simple name
-        // alone collides whenever two different sources map into the same destination type
-        // (e.g. multiple [MapFrom] on one DTO), since a static field can't be overloaded the
-        // way the ToXxx extension methods are by their `this TSource` parameter type.
-        var fieldName = $"{mapping.Source.SimpleName}To{simpleName}Projection";
+        var fieldName = projectionFieldNames[(source, destination)];
 
         // No inline initializer - assigned in Emit()'s shared explicit static constructor
         // instead, since an implicit one can't carry the trim-suppression attributes it needs.
@@ -69,7 +64,7 @@ internal static partial class MappingEmitter
 
         writer.Summary($"Projects a queryable of <c>{CodeWriter.Escape(mapping.Source.DisplayName)}</c> to " +
             $"<c>{CodeWriter.Escape(mapping.Destination.DisplayName)}</c>, translatable by the query provider (e.g. EF Core).");
-        writer.WriteLine($"public static IQueryable<{destination}> ProjectTo{simpleName}(this IQueryable<{source}> source)");
+        writer.WriteLine($"public static IQueryable<{destination}> {mapping.ProjectionMethodName}(this IQueryable<{source}> source)");
         using (writer.Indent())
         {
             writer.WriteLine($"=> source.Select({fieldName});");
@@ -78,7 +73,70 @@ internal static partial class MappingEmitter
         writer.WriteLine();
 
         projectionFieldInitializers.Add($"{fieldName} = source => {body};");
-        projectionFields.Add(($"Expression<Func<{source}, {destination}>>", fieldName));
+        projectionFields.Add(new ProjectionField(source, destination, fieldName));
+    }
+
+    private static Dictionary<(string Source, string Destination), string> AssignProjectionFieldNames(
+        IReadOnlyCollection<MappingModel> mappings)
+    {
+        var keys = mappings
+            .Select(m => (Source: m.Source.FullyQualifiedName, Destination: m.Destination.FullyQualifiedName))
+            .ToList();
+
+        var preferred = mappings.ToDictionary(
+            m => (m.Source.FullyQualifiedName, m.Destination.FullyQualifiedName),
+            m => $"{m.Source.SimpleName}To{m.Destination.SimpleName}Projection");
+
+        var collidingNames = new HashSet<string>(preferred.Values
+            .GroupBy(name => name)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key));
+
+        var result = new Dictionary<(string Source, string Destination), string>();
+        var used = new HashSet<string>(preferred.Values.Where(name => !collidingNames.Contains(name)));
+
+        foreach (var key in keys)
+        {
+            var name = preferred[key];
+            if (!collidingNames.Contains(name))
+            {
+                result[key] = name;
+                continue;
+            }
+
+            var qualified = $"{ToIdentifier(key.Source)}To{ToIdentifier(key.Destination)}Projection";
+            var candidate = qualified;
+            for (var suffix = 2; !used.Add(candidate); suffix++)
+            {
+                candidate = $"{qualified}{suffix}";
+            }
+
+            result[key] = candidate;
+        }
+
+        return result;
+    }
+
+    private static string ToIdentifier(string fullyQualifiedName)
+    {
+        var name = fullyQualifiedName.Replace("global::", "");
+        var builder = new System.Text.StringBuilder(name.Length);
+        var lastWasSeparator = false;
+        foreach (var c in name)
+        {
+            if (char.IsLetterOrDigit(c) || c == '_')
+            {
+                builder.Append(c);
+                lastWasSeparator = false;
+            }
+            else if (!lastWasSeparator)
+            {
+                builder.Append('_');
+                lastWasSeparator = true;
+            }
+        }
+
+        return builder.ToString().TrimEnd('_');
     }
 
     private static string? BuildProjectionInitializer(
@@ -187,7 +245,11 @@ internal static partial class MappingEmitter
                     $"{sourceExpr}.{property.SourcePropertyName}",
 
                 PropertyMappingKind.Nested =>
-                    BuildNestedProjection(property, byPair, $"{sourceExpr}.{property.SourcePropertyName}", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
+                    NullGuarded(
+                        property,
+                        $"{sourceExpr}.{property.SourcePropertyName}",
+                        BuildNestedProjection(property, byPair, $"{sourceExpr}.{property.SourcePropertyName}", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
+                        useNullableReferenceTypes),
 
                 PropertyMappingKind.Enumerable =>
                     BuildEnumerableProjection(property, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
@@ -210,11 +272,26 @@ internal static partial class MappingEmitter
                 return null;
             }
 
+
             // Set only for Direct/Converted (see PropertyMappingModel) - [MapDefault]'s
             // substitute value. `??` is Expression.Coalesce, translated as SQL COALESCE.
             if (property.DefaultValueLiteral is not null)
             {
                 valueExpr = $"{valueExpr} ?? {property.DefaultValueLiteral}";
+            }
+            if (NullPathCheck(property, sourceExpr, evenWithSkipNull: true) is { } nullPath)
+            {
+                // Null-state tracking doesn't follow a cast like ((Derived)source).Nav, so the
+                // already-checked segments are marked explicitly.
+                if (useNullableReferenceTypes)
+                {
+                    foreach (var path in property.NullGuardedSourcePaths!.OrderByDescending(p => p.Length))
+                    {
+                        valueExpr = valueExpr.Replace($"{sourceExpr}.{path}.", $"{sourceExpr}.{path}!.");
+                    }
+                }
+
+                valueExpr = $"({nullPath} ? {NullPathFallback(property, useNullableReferenceTypes)} : {valueExpr})";
             }
 
             // A false condition falls back to the [MapDefault] value, else default(T).
@@ -266,6 +343,11 @@ internal static partial class MappingEmitter
         return assignments.Count > 0 ? $"{constructorCall} {{ {string.Join(", ", assignments)} }}" : constructorCall;
     }
 
+    private static string? NullGuarded(PropertyMappingModel property, string sourceValue, string? projection, bool useNullableReferenceTypes)
+        => projection is null || !property.SourceIsNullable
+            ? projection
+            : $"({sourceValue} == null ? default({property.DestinationType.FullyQualifiedName}){(useNullableReferenceTypes ? "!" : "")} : {projection})";
+
     // `source is Dog ? (AnimalDto)new DogDto { ... } : new AnimalDto { ... }`: type tests, casts
     // and conditionals are all valid in an expression tree, unlike a switch or a pattern
     // variable. Arms come most-derived first (the include order), each reading through a cast.
@@ -307,7 +389,9 @@ internal static partial class MappingEmitter
 
         visiting.Remove(pairKey);
 
-        var fallback = BuildProjectionInitializer(mapping with { Includes = null }, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
+        var fallback = mapping.DestinationIsAbstract
+            ? $"default({mapping.Destination.FullyQualifiedName}){(useNullableReferenceTypes ? "!" : "")}"
+            : BuildProjectionInitializer(mapping with { Includes = null }, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
 
         if (fallback is null)
         {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -11,11 +12,12 @@ internal static partial class MappingResolver
         Compilation compilation,
         MappingDeclaration declaration,
         IPropertySymbol destinationProperty,
+        INamedTypeSymbol methodHost,
         ExplicitCollectionKeyMapping key,
         KindResolution resolution,
         Action<Diagnostic>? report)
     {
-        var reason = TryBuildCollectionKey(compilation, declaration, destinationProperty, key, resolution, out var model);
+        var reason = TryBuildCollectionKey(compilation, declaration, destinationProperty, methodHost, key, resolution, report, out var model);
 
         if (reason is not null)
         {
@@ -29,8 +31,10 @@ internal static partial class MappingResolver
         Compilation compilation,
         MappingDeclaration declaration,
         IPropertySymbol destinationProperty,
+        INamedTypeSymbol methodHost,
         ExplicitCollectionKeyMapping key,
         KindResolution resolution,
+        Action<Diagnostic>? report,
         out CollectionKeyModel? model)
     {
         model = null;
@@ -79,34 +83,107 @@ internal static partial class MappingResolver
             return "keyed updates aren't supported on a self-referencing collection guarded by MaxDepth";
         }
 
-        var sourceKey = FindReadableProperty(elementSource, key.SourceElementKey);
-        if (sourceKey is null)
+        if (key.MatchUsing is not null)
         {
-            return $"'{elementSource.ToDisplayString()}' has no readable property '{key.SourceElementKey}'";
+            if (key.SourceElementKeys.Count > 0)
+            {
+                return "it sets both key properties and MatchUsing; use one or the other";
+            }
+
+            return TryBuildMatchUsing(compilation, declaration, methodHost, destinationProperty, key, elementSource, elementDestination, report, out model);
         }
 
-        var destinationKey = FindReadableProperty(elementDestination, key.DestinationElementKey);
-        if (destinationKey is null)
+        if (key.SourceElementKeys.Count == 0)
         {
-            return $"'{elementDestination.ToDisplayString()}' has no readable property '{key.DestinationElementKey}'";
+            return "it names no key properties and no MatchUsing method";
         }
 
-        if (compilation is CSharpCompilation csharpCompilation &&
-            !csharpCompilation.ClassifyConversion(sourceKey.Type, destinationKey.Type).IsImplicit)
+        if (key.SourceElementKeys.Count != key.DestinationElementKeys.Count)
         {
-            return $"the source key type '{sourceKey.Type.ToDisplayString()}' isn't implicitly convertible to the destination key type '{destinationKey.Type.ToDisplayString()}'";
+            return $"it names {key.SourceElementKeys.Count} source key properties but {key.DestinationElementKeys.Count} destination key properties; each source key needs a destination key at the same position";
         }
 
-        var keyType = destinationKey.Type;
-        var keyNullable = keyType.IsReferenceType ||
-            keyType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+        var parts = new List<CollectionKeyPart>(key.SourceElementKeys.Count);
+
+        for (var i = 0; i < key.SourceElementKeys.Count; i++)
+        {
+            var sourceKey = FindReadableProperty(elementSource, key.SourceElementKeys[i]);
+            if (sourceKey is null)
+            {
+                return $"'{elementSource.ToDisplayString()}' has no readable property '{key.SourceElementKeys[i]}'";
+            }
+
+            var destinationKey = FindReadableProperty(elementDestination, key.DestinationElementKeys[i]);
+            if (destinationKey is null)
+            {
+                return $"'{elementDestination.ToDisplayString()}' has no readable property '{key.DestinationElementKeys[i]}'";
+            }
+
+            if (compilation is CSharpCompilation csharpCompilation &&
+                !csharpCompilation.ClassifyConversion(sourceKey.Type, destinationKey.Type).IsImplicit)
+            {
+                return $"the source key type '{sourceKey.Type.ToDisplayString()}' isn't implicitly convertible to the destination key type '{destinationKey.Type.ToDisplayString()}'";
+            }
+
+            var keyType = destinationKey.Type;
+            var keyNullable = keyType.IsReferenceType ||
+                keyType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+
+            parts.Add(new CollectionKeyPart(sourceKey.Name, destinationKey.Name, TypeModel.From(keyType), keyNullable));
+        }
+
+        model = new CollectionKeyModel(parts, key.RemoveUnmatched);
+
+        return null;
+    }
+
+    private static string? TryBuildMatchUsing(
+        Compilation compilation,
+        MappingDeclaration declaration,
+        INamedTypeSymbol methodHost,
+        IPropertySymbol destinationProperty,
+        ExplicitCollectionKeyMapping key,
+        INamedTypeSymbol elementSource,
+        INamedTypeSymbol elementDestination,
+        Action<Diagnostic>? report,
+        out CollectionKeyModel? model)
+    {
+        model = null;
+
+        bool Accepts(ITypeSymbol argument, ITypeSymbol parameter) =>
+            SymbolEqualityComparer.Default.Equals(argument, parameter) ||
+            (compilation is CSharpCompilation csharpCompilation && csharpCompilation.ClassifyConversion(argument, parameter).IsImplicit);
+
+        var candidates = methodHost.GetMembers(key.MatchUsing!)
+            .OfType<IMethodSymbol>()
+            .Where(m => m.IsStatic &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length is 2 or 3 &&
+                Accepts(elementSource, m.Parameters[0].Type) &&
+                Accepts(elementDestination, m.Parameters[1].Type))
+            .ToArray();
+
+        var chosen =
+            candidates.FirstOrDefault(m => m.Parameters.Length == 3 && AcceptsContext(compilation, declaration.ContextSymbol, m.Parameters[2].Type)) ??
+            candidates.FirstOrDefault(m => m.Parameters.Length == 2);
+
+        if (chosen is null)
+        {
+            var contextHint = declaration.Context is null ? "" : $", optionally with a '{declaration.Context.DisplayName}' context parameter";
+            return $"'{methodHost.ToDisplayString()}' has no static bool method '{key.MatchUsing}({elementSource.ToDisplayString()}, {elementDestination.ToDisplayString()})'{contextHint}";
+        }
+
+        if (ReportIfInaccessible(chosen, destinationProperty, declaration.SourceSymbol, report))
+        {
+            return "its MatchUsing method can't be called from generated code (AM038)";
+        }
 
         model = new CollectionKeyModel(
-            sourceKey.Name,
-            destinationKey.Name,
-            TypeModel.From(keyType),
-            keyNullable,
-            key.RemoveUnmatched);
+            Array.Empty<CollectionKeyPart>(),
+            key.RemoveUnmatched,
+            chosen.Name,
+            TypeModel.From(methodHost),
+            chosen.Parameters.Length == 3);
 
         return null;
     }

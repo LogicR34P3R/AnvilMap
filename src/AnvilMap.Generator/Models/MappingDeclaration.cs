@@ -32,8 +32,13 @@ internal sealed record MappingDeclaration(
     TypeModel? Context = null,
     ITypeSymbol? ContextSymbol = null,
     bool SkipNullSourceValues = false,
-    IReadOnlyList<string>? ExplicitIgnores = null)
+    IReadOnlyList<string>? ExplicitIgnores = null,
+    string? CustomMethodName = null,
+    string? CustomReverseMethodName = null,
+    bool ReplaceOnTypeMismatch = false)
 {
+    public string MethodName => CustomMethodName ?? "To" + Destination.SimpleName;
+
     // Hand-written Equals/GetHashCode, deliberately excluding SourceSymbol/DestinationSymbol/ContextSymbol/
     // MethodHostSymbol: Roslyn symbols aren't safely comparable across incremental-generator
     // runs (see TypeModel.cs's own comment - that's exactly why Source/Destination exist as a
@@ -52,6 +57,9 @@ internal sealed record MappingDeclaration(
         && UpdateNestedInPlace == other.UpdateNestedInPlace
         && Context == other.Context
         && SkipNullSourceValues == other.SkipNullSourceValues
+        && CustomMethodName == other.CustomMethodName
+        && CustomReverseMethodName == other.CustomReverseMethodName
+        && ReplaceOnTypeMismatch == other.ReplaceOnTypeMismatch
         && ExplicitProperties.SequenceEqual(other.ExplicitProperties)
         && ExplicitConditions.SequenceEqual(other.ExplicitConditions)
         && ExplicitConverters.SequenceEqual(other.ExplicitConverters)
@@ -77,7 +85,10 @@ internal sealed record MappingDeclaration(
             HashCombine.CombineSequence(ExplicitDefaults),
             HashCombine.CombineSequence(ExplicitIncludes),
             HashCombine.CombineSequence(ExplicitCollectionKeys),
-            HashCombine.CombineSequence(ExplicitIgnores));
+            HashCombine.CombineSequence(ExplicitIgnores),
+            CustomMethodName,
+            CustomReverseMethodName,
+            ReplaceOnTypeMismatch);
 
     // Declares each field's reversal behavior next to the record itself, so a future field
     // addition has to be a visible, greppable decision here rather than a silent gap in
@@ -107,5 +118,7 @@ internal sealed record MappingDeclaration(
         ExplicitIncludes = Array.Empty<ExplicitIncludeMapping>(),
         ExplicitCollectionKeys = Array.Empty<ExplicitCollectionKeyMapping>(),
         ExplicitIgnores = Array.Empty<string>(),
+        CustomMethodName = CustomReverseMethodName,
+        CustomReverseMethodName = null,
     };
 }

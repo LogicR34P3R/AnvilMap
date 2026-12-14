@@ -100,6 +100,34 @@ public class MultiAssemblyTests
     }
 
     [Fact]
+    public void ReferencedMappingWithCustomMethodName_IsCalledByThatName()
+    {
+        var (libA, libB) = BuildPair("""
+            using AnvilMap;
+            using LibA;
+            namespace LibB;
+            [MapTo(typeof(UserDto), UpdateNestedInPlace = true)]
+            public sealed class User { public Address HomeAddress { get; set; } = new(); }
+            public sealed class UserDto { public AddressDto HomeAddress { get; set; } = new(); }
+            public static class Calls
+            {
+                public static object Invoke(Address a)
+                {
+                    var existing = new AddressDto();
+                    var dto = new UserDto { HomeAddress = existing };
+                    new User { HomeAddress = a }.ToUserDto(dto);
+                    return ReferenceEquals(dto.HomeAddress, existing) ? GeneratedMappings.Map<AddressDto>(a) : new AddressDto();
+                }
+            }
+            """, libASource: LibASource.Replace("[MapTo(typeof(AddressDto))]", "[MapTo(typeof(AddressDto), MethodName = \"ToAddressView\")]"));
+
+        AssertNoCompileErrors(libB.Compilation);
+        Assert.Contains("source.HomeAddress.ToAddressView(", libB.GeneratedSource);
+        Assert.DoesNotContain(libB.GeneratorDiagnostics, d => d.Id == "AM032" && d.GetMessage().Contains("HomeAddress"));
+        Assert.Equal("rome", Read(Invoke(libA.Image, libB.Compilation), "City"));
+    }
+
+    [Fact]
     public void Projection_LeavesOutAReferencedNestedMapping_WithAM040()
     {
         var (_, libB) = BuildPair("""
@@ -169,6 +197,32 @@ public class MultiAssemblyTests
     }
 
     [Fact]
+    public void ProjectedTo_CoversReferencedProjections()
+    {
+        var (libA, libB) = BuildPair($$"""
+            using System.Linq;
+            using AnvilMap;
+            using LibA;
+            namespace LibB;
+            {{LibBOwnMapping}}
+            public static class Calls
+            {
+                public static object Invoke(Address a)
+                {
+                    IMapper mapper = new AnvilMapService();
+                    var viaExtension = new[] { a }.AsQueryable().ProjectedTo<AddressDto>().Single();
+                    var viaService = mapper.ProjectedTo<AddressDto>(new[] { a }.AsQueryable()).Single();
+                    var own = new[] { new Tag { Name = "t" } }.AsQueryable().ProjectedTo<TagDto>().Single();
+                    return new AddressDto { City = viaExtension.City + viaService.City + own.Name };
+                }
+            }
+            """);
+
+        AssertNoCompileErrors(libB.Compilation);
+        Assert.Equal("romeromet", Read(Invoke(libA.Image, libB.Compilation), "City"));
+    }
+
+    [Fact]
     public void ReferencingAssemblyWithoutOwnMappings_StillGetsADispatcherForReferencedOnes()
     {
         var (libA, libB) = BuildPair("""
@@ -223,9 +277,9 @@ public class MultiAssemblyTests
     }
 
     private static ((byte[] Image, Compilation Compilation) LibA, (Compilation Compilation, IReadOnlyList<Diagnostic> GeneratorDiagnostics, string GeneratedSource) LibB) BuildPair(
-        string libBSource, bool withDependencyInjection = false)
+        string libBSource, bool withDependencyInjection = false, string libASource = LibASource)
     {
-        var (libA, _, _) = RunGenerator("LibA", LibASource, BaseReferences);
+        var (libA, _, _) = RunGenerator("LibA", libASource, BaseReferences);
         AssertNoCompileErrors(libA);
 
         using var stream = new MemoryStream();

@@ -96,8 +96,8 @@ internal static class MappingDiscovery
             var explicitConverters = ExtractMatching(mapUsingAttributes, otherSide, TryCreateConverterMapping);
             var explicitDefaults = ExtractMatching(mapDefaultAttributes, otherSide, TryCreateDefaultMapping);
             var explicitIncludes = ExtractMatching(mapIncludeAttributes, otherSide, TryCreateIncludeMapping);
-            var explicitCollectionKeys = ExtractMatching(mapCollectionKeyAttributes, otherSide, TryCreateCollectionKeyMapping, argumentCount: 4);
-            var explicitIgnores = ExtractMatching(mapIgnorePropertyAttributes, otherSide, a => a.ConstructorArguments[1].Value as string, argumentCount: 2);
+            var explicitCollectionKeys = ExtractMatching(mapCollectionKeyAttributes, otherSide, TryCreateCollectionKeyMapping, 2, 4);
+            var explicitIgnores = ExtractMatching(mapIgnorePropertyAttributes, otherSide, a => a.ConstructorArguments[1].Value as string, 2);
 
             var generateReverse = mapAttribute.NamedArguments
                 .FirstOrDefault(x => x.Key == "GenerateReverse")
@@ -119,6 +119,17 @@ internal static class MappingDiscovery
                 .FirstOrDefault(x => x.Key == "Context")
                 .Value.Value as ITypeSymbol;
 
+            var methodName = mapAttribute.NamedArguments
+                .FirstOrDefault(x => x.Key == "MethodName")
+                .Value.Value as string;
+
+            var reverseMethodName = mapAttribute.NamedArguments
+                .FirstOrDefault(x => x.Key == "ReverseMethodName")
+                .Value.Value as string;
+
+            var replaceOnTypeMismatch = mapAttribute.NamedArguments
+                .FirstOrDefault(x => x.Key == "OnTypeMismatch")
+                .Value.Value as int? == 1;
 
             result.Add(new MappingDeclaration(
                 TypeModel.From(sourceSymbol),
@@ -138,7 +149,10 @@ internal static class MappingDiscovery
                 contextType is null ? null : TypeModel.From(contextType),
                 contextType,
                 skipNullSourceValues,
-                explicitIgnores));
+                explicitIgnores,
+                methodName,
+                reverseMethodName,
+                replaceOnTypeMismatch));
         }
 
         return result.ToImmutable();
@@ -181,16 +195,17 @@ internal static class MappingDiscovery
     // arguments are even looked at - project returns null for anything that doesn't match or
     // doesn't parse.
     private static List<T> ExtractMatching<T>(
-        AttributeData[] attributes, INamedTypeSymbol otherSide, Func<AttributeData, T?> project, int argumentCount = 3)
+        AttributeData[] attributes, INamedTypeSymbol otherSide, Func<AttributeData, T?> project, params int[] argumentCounts)
         where T : class
     {
         var result = new List<T>();
+        var accepted = argumentCounts.Length == 0 ? new[] { 3 } : argumentCounts;
 
         foreach (var attribute in attributes)
         {
             // Defensive against invalid intermediate states (e.g. mid-edit in the IDE) - the
             // generator runs on every keystroke.
-            if (attribute.ConstructorArguments.Length != argumentCount ||
+            if (Array.IndexOf(accepted, attribute.ConstructorArguments.Length) < 0 ||
                 attribute.ConstructorArguments[0].Value is not INamedTypeSymbol candidateOtherSide ||
                 !SymbolEqualityComparer.Default.Equals(otherSide, candidateOtherSide))
             {
@@ -262,19 +277,45 @@ internal static class MappingDiscovery
 
     private static ExplicitCollectionKeyMapping? TryCreateCollectionKeyMapping(AttributeData attribute)
     {
-        var destinationProperty = attribute.ConstructorArguments[1].Value?.ToString();
-        var sourceElementKey = attribute.ConstructorArguments[2].Value?.ToString();
-        var destinationElementKey = attribute.ConstructorArguments[3].Value?.ToString();
+        var arguments = attribute.ConstructorArguments;
+        var destinationProperty = arguments[1].Value?.ToString();
+        var sourceElementKeys = arguments.Length == 4 ? ReadKeys(arguments[2]) : Array.Empty<string>();
+        var destinationElementKeys = arguments.Length == 4 ? ReadKeys(arguments[3]) : Array.Empty<string>();
 
         var onUnmatched = attribute.NamedArguments
             .FirstOrDefault(x => x.Key == "OnUnmatched")
             .Value.Value as int? ?? 0;
 
+        var matchUsing = attribute.NamedArguments
+            .FirstOrDefault(x => x.Key == "MatchUsing")
+            .Value.Value as string;
+
         return !string.IsNullOrWhiteSpace(destinationProperty) &&
-               !string.IsNullOrWhiteSpace(sourceElementKey) &&
-               !string.IsNullOrWhiteSpace(destinationElementKey)
-            ? new ExplicitCollectionKeyMapping(destinationProperty!, sourceElementKey!, destinationElementKey!, RemoveUnmatched: onUnmatched == 0)
+               sourceElementKeys is not null &&
+               destinationElementKeys is not null
+            ? new ExplicitCollectionKeyMapping(
+                destinationProperty!,
+                sourceElementKeys,
+                destinationElementKeys,
+                RemoveUnmatched: onUnmatched == 0,
+                string.IsNullOrWhiteSpace(matchUsing) ? null : matchUsing)
             : null;
+    }
+
+    private static string[]? ReadKeys(TypedConstant argument)
+    {
+        if (argument.Kind == TypedConstantKind.Array)
+        {
+            if (argument.IsNull)
+            {
+                return null;
+            }
+
+            var keys = argument.Values.Select(v => v.Value as string ?? "").ToArray();
+            return keys.All(k => k.Trim().Length > 0) ? keys : null;
+        }
+
+        return argument.Value is string key && !string.IsNullOrWhiteSpace(key) ? new[] { key } : null;
     }
 
     private static ExplicitIncludeMapping? TryCreateIncludeMapping(AttributeData attribute)

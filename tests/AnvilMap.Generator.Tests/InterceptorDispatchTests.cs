@@ -551,24 +551,25 @@ public static class Caller
     }
 
     [Fact]
-    public void TwoArgOverload_PolymorphicMapping_NeverIntercepted_DictionaryPathThrowsUnchanged()
+    public void TwoArgOverload_PolymorphicMapping_IsIntercepted_AndUpdatesTheExistingInstance()
     {
         var result = GeneratorTestHelper.Run(PolymorphicTwoArgCallSource, References(), InterceptorsEnabled(LanguageVersion.CSharp14));
 
-        Assert.DoesNotContain("InterceptsLocation", result.GeneratedSource);
-        Assert.DoesNotContain("class Interceptors", result.GeneratedSource);
+        Assert.Contains("InterceptsLocation", result.GeneratedSource);
         Assert.Empty(result.CompilationDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
 
         Assert.NotNull(result.Assembly);
         var callerType = result.Assembly!.GetType("Sample.Caller")!;
-        var animalType = result.Assembly!.GetType("Sample.Animal")!;
-        var animalDtoType = result.Assembly!.GetType("Sample.AnimalDto")!;
-        var animal = Activator.CreateInstance(animalType)!;
-        var destination = Activator.CreateInstance(animalDtoType)!;
+        var dogType = result.Assembly!.GetType("Sample.Dog")!;
+        var dogDtoType = result.Assembly!.GetType("Sample.DogDto")!;
+        var dog = Activator.CreateInstance(dogType)!;
+        dogType.GetProperty("Breed")!.SetValue(dog, "lab");
+        var destination = Activator.CreateInstance(dogDtoType)!;
 
-        var ex = Assert.Throws<TargetInvocationException>(() =>
-            callerType.GetMethod("CallDirectTwoArg")!.Invoke(null, new[] { animal, destination }));
-        Assert.IsType<InvalidOperationException>(ex.InnerException);
+        var returned = callerType.GetMethod("CallDirectTwoArg")!.Invoke(null, new[] { dog, destination });
+
+        Assert.Same(destination, returned);
+        Assert.Equal("lab", dogDtoType.GetProperty("Breed")!.GetValue(destination));
     }
 
     private static int CountOccurrences(string text, string token)

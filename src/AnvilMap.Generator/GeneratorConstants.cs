@@ -17,4 +17,7 @@ internal static class GeneratorConstants
     public const string MapIgnorePropertyAttribute = "AnvilMap.MapIgnorePropertyAttribute";
     public const string GeneratedMappingsAttribute = "AnvilMap.GeneratedMappingsAttribute";
     public const string MappingsClassPrefix = "GeneratedMappings_";
+    public const string TryProjectToMethod = "TryProjectTo";
+    public const string TryMapWithContextMethod = "TryMapWithContext";
+    public const string TryMapIntoWithContextMethod = "TryMapIntoWithContext";
 }

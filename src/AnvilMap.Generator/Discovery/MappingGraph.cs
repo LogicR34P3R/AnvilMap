@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace AnvilMap.Generator;
 
@@ -22,10 +23,21 @@ internal sealed class MappingGraph
 
     public void Add(MappingDeclaration declaration, Action<Diagnostic>? report = null)
     {
+        declaration = ValidateMethodNames(declaration, report);
         Insert(declaration, report);
 
         if (!declaration.GenerateReverse)
         {
+            if (declaration.CustomReverseMethodName is { } ignored)
+            {
+                report?.Invoke(Diagnostic.Create(
+                    Diagnostics.ReverseMethodNameWithoutReverse,
+                    LocationOf(declaration),
+                    ignored,
+                    declaration.Source.DisplayName,
+                    declaration.Destination.DisplayName));
+            }
+
             return;
         }
 
@@ -62,6 +74,75 @@ internal sealed class MappingGraph
 
         _mappings[key] = declaration;
     }
+
+    public void RemoveMethodNameConflicts(Action<Diagnostic>? report)
+    {
+        var kept = new Dictionary<(string Source, string MethodName), MappingDeclaration>();
+        var removed = new List<(string, string)>();
+
+        foreach (var pair in _mappings)
+        {
+            var declaration = pair.Value;
+            var key = (declaration.Source.FullyQualifiedName, declaration.MethodName);
+
+            if (!kept.TryGetValue(key, out var existing))
+            {
+                kept[key] = declaration;
+                continue;
+            }
+
+            removed.Add(pair.Key);
+            report?.Invoke(Diagnostic.Create(
+                Diagnostics.MethodNameConflict,
+                LocationOf(declaration),
+                declaration.Source.DisplayName,
+                declaration.Destination.DisplayName,
+                existing.Destination.DisplayName,
+                declaration.MethodName));
+        }
+
+        foreach (var key in removed)
+        {
+            _mappings.Remove(key);
+        }
+    }
+
+    private static MappingDeclaration ValidateMethodNames(MappingDeclaration declaration, Action<Diagnostic>? report)
+    {
+        if (declaration.CustomMethodName is { } methodName && !IsValidMethodName(methodName))
+        {
+            declaration = declaration with { CustomMethodName = null };
+            report?.Invoke(Diagnostic.Create(
+                Diagnostics.InvalidMethodName,
+                LocationOf(declaration),
+                "MethodName",
+                methodName,
+                declaration.Source.DisplayName,
+                declaration.Destination.DisplayName,
+                declaration.MethodName));
+        }
+
+        if (declaration.CustomReverseMethodName is { } reverseName && !IsValidMethodName(reverseName))
+        {
+            declaration = declaration with { CustomReverseMethodName = null };
+            report?.Invoke(Diagnostic.Create(
+                Diagnostics.InvalidMethodName,
+                LocationOf(declaration),
+                "ReverseMethodName",
+                reverseName,
+                declaration.Destination.DisplayName,
+                declaration.Source.DisplayName,
+                "To" + declaration.Source.SimpleName));
+        }
+
+        return declaration;
+    }
+
+    private static bool IsValidMethodName(string name)
+        => SyntaxFacts.IsValidIdentifier(name) && SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None;
+
+    private static Location LocationOf(MappingDeclaration declaration)
+        => declaration.MethodHostSymbol.Locations.FirstOrDefault() ?? Location.None;
 
     public bool TryGetMapping(
         string source,

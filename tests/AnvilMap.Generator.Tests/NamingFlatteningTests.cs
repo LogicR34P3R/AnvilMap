@@ -216,42 +216,40 @@ public sealed class UserDto
     }
 
     [Fact]
-    public void ExplicitMapPropertyOverride_DottedPath_NullableIntermediateSegment_ReportsAM021()
+    public void ExplicitMapPropertyOverride_DottedPath_NullableValueTypeIntermediateSegment_ReportsAM021()
     {
         var result = GeneratorTestHelper.Run(@"
 using AnvilMap;
 
 namespace Sample;
 
-[MapTo(typeof(UserDto))]
-[MapProperty(typeof(UserDto), ""HomeAddress.City"", nameof(UserDto.HomeAddressCity))]
-public sealed class User
+[MapTo(typeof(ShapeDto))]
+[MapProperty(typeof(ShapeDto), ""Origin.X"", nameof(ShapeDto.Left))]
+public sealed class Shape
 {
-    public Address? HomeAddress { get; set; }
+    public Point? Origin { get; set; }
 }
 
-public sealed class Address
+public struct Point
 {
-    public string City { get; set; } = """";
+    public int X { get; set; }
 }
 
-public sealed class UserDto
+public sealed class ShapeDto
 {
-    public string HomeAddressCity { get; set; } = """";
+    public int Left { get; set; }
 }
 ");
 
         Assert.NotNull(result.GeneratedSource);
         Assert.Contains(result.GeneratorDiagnostics, d =>
-            d.Id == "AM021" && d.GetMessage().Contains("HomeAddress") && d.GetMessage().Contains("nullable"));
-        Assert.DoesNotContain("HomeAddressCity", result.GeneratedSource);
+            d.Id == "AM021" && d.GetMessage().Contains("Origin") && d.GetMessage().Contains("nullable value type"));
+        Assert.DoesNotContain("destination.Left", result.GeneratedSource);
     }
 
     [Fact]
-    public void NullableIntermediateSegment_IsNotFlattened()
+    public void NullableReferenceIntermediateSegment_IsFlattenedWithANullCheck()
     {
-        // HomeAddress is nullable here, so the chain would need a null-guard to be safe -
-        // excluded from candidates entirely rather than emitting an unguarded `.` chain.
         var result = GeneratorTestHelper.Run(@"
 #nullable enable
 using AnvilMap;
@@ -275,7 +273,9 @@ public sealed class UserDto
 }
 ");
 
-        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM001" && d.GetMessage().Contains("HomeAddressCity"));
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+        Assert.DoesNotContain(result.GeneratorDiagnostics, d => d.Id == "AM001" && d.GetMessage().Contains("HomeAddressCity"));
+        Assert.Contains("destination.HomeAddressCity = (source.HomeAddress == null ? default(string)! : source.HomeAddress.City);", result.GeneratedSource);
     }
 
     [Fact]

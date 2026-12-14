@@ -14,8 +14,13 @@ internal static partial class MappingEmitter
     private static void EmitDispatchTables(
         CodeWriter writer,
         IReadOnlyCollection<MappingModel> mappings,
+        IReadOnlyList<ProjectionField> projections,
         ConsumerCapabilities capabilities)
     {
+        var projectionTableType = capabilities.CanUseFrozenDictionary
+            ? "FrozenDictionary<(Type Source, Type Destination), Func<IQueryable, IQueryable>>"
+            : "Dictionary<(Type Source, Type Destination), Func<IQueryable, IQueryable>>";
+
         var useFrozenDictionary = capabilities.CanUseFrozenDictionary;
         var mapType = useFrozenDictionary
             ? "FrozenDictionary<(Type Source, Type Destination), Func<object, object>>"
@@ -47,9 +52,9 @@ internal static partial class MappingEmitter
                 {
                     var source = mapping.Source.FullyQualifiedName;
                     var destination = mapping.Destination.FullyQualifiedName;
-                    var simpleName = mapping.Destination.SimpleName;
+                    var methodName = mapping.MethodName;
 
-                    writer.WriteLine($"[(typeof({source}), typeof({destination}))] = s => (({source})s).To{simpleName}(),");
+                    writer.WriteLine($"[(typeof({source}), typeof({destination}))] = s => (({source})s).{methodName}(),");
 
                     // Keyed by source.GetType() (the runtime type), so a derived type needs its
                     // own entry too, or polymorphic dispatch through this table would never find it.
@@ -57,14 +62,14 @@ internal static partial class MappingEmitter
                     {
                         foreach (var include in includes)
                         {
-                            writer.WriteLine($"[(typeof({include.DerivedSource.FullyQualifiedName}), typeof({destination}))] = s => (({include.DerivedSource.FullyQualifiedName})s).To{include.DerivedDestination.SimpleName}(),");
+                            writer.WriteLine($"[(typeof({include.DerivedSource.FullyQualifiedName}), typeof({destination}))] = s => (({include.DerivedSource.FullyQualifiedName})s).{include.MethodName}(),");
                         }
 
                         // Types only reachable through an included mapping's own includes; the
                         // base method's type switch already routes them to the right level.
                         foreach (var transitiveSource in CollectTransitiveIncludeSources(mapping, byPair))
                         {
-                            writer.WriteLine($"[(typeof({transitiveSource}), typeof({destination}))] = s => (({source})s).To{simpleName}(),");
+                            writer.WriteLine($"[(typeof({transitiveSource}), typeof({destination}))] = s => (({source})s).{methodName}(),");
                         }
                     }
                 }
@@ -82,7 +87,7 @@ internal static partial class MappingEmitter
                 foreach (var mapping in mappings)
                 {
                     // Mirrors the imperative emitter: no two-arg overload for init-only or
-                    // constructor-built destinations (AM008) or a polymorphic [MapInclude] mapping (AM027), so
+                    // constructor-built destinations (AM008), or a polymorphic mapping whose derived mappings lack one (AM027), so
                     // there's nothing for this table to dispatch to.
                     if (!mapping.SupportsUpdateInPlace)
                     {
@@ -91,9 +96,25 @@ internal static partial class MappingEmitter
 
                     var source = mapping.Source.FullyQualifiedName;
                     var destination = mapping.Destination.FullyQualifiedName;
-                    var simpleName = mapping.Destination.SimpleName;
+                    var methodName = mapping.MethodName;
 
-                    writer.WriteLine($"[(typeof({source}), typeof({destination}))] = (s, d) => (({source})s).To{simpleName}(({destination})d),");
+                    writer.WriteLine($"[(typeof({source}), typeof({destination}))] = (s, d) => (({source})s).{methodName}(({destination})d),");
+                }
+            }
+        }
+
+        writer.WriteLine();
+
+        writer.WriteLine($"private static readonly {projectionTableType} _projectTo =");
+        using (writer.Indent())
+        {
+            writer.WriteLine("new Dictionary<(Type, Type), Func<IQueryable, IQueryable>>");
+            using (writer.Block(closeSuffix: $"{freeze};"))
+            {
+                var assigned = capabilities.UseNullableReferenceTypes ? "!" : "";
+                foreach (var projection in projections)
+                {
+                    writer.WriteLine($"[(typeof({projection.Source}), typeof({projection.Destination}))] = q => ((IQueryable<{projection.Source}>)q).Select({projection.Name}{assigned}),");
                 }
             }
         }
@@ -101,6 +122,25 @@ internal static partial class MappingEmitter
         writer.WriteLine();
         var nullable = capabilities.UseNullableReferenceTypes ? "?" : "";
         var nullValue = capabilities.UseNullableReferenceTypes ? "null!" : "null";
+
+        writer.Summary("Used by the generic dispatcher of this and referencing projects; call <c>ProjectedTo&lt;TDestination&gt;()</c> or <see cref=\"global::AnvilMap.IMapper\"/> instead.");
+        writer.WriteLine(EditorBrowsableNever);
+        writer.WriteLine($"public static bool {GeneratorConstants.TryProjectToMethod}(IQueryable source, Type destinationType, out IQueryable{nullable} result)");
+        using (writer.Block())
+        {
+            writer.WriteLine("if (_projectTo.TryGetValue((source.ElementType, destinationType), out var project))");
+            using (writer.Block())
+            {
+                writer.WriteLine("result = project(source);");
+                writer.WriteLine("return true;");
+            }
+
+            writer.WriteLine();
+            writer.WriteLine($"result = {nullValue};");
+            writer.WriteLine("return false;");
+        }
+
+        writer.WriteLine();
 
         writer.Summary("Used by the generic dispatcher of this and referencing projects; call <c>GeneratedMappings.Map</c> or <see cref=\"global::AnvilMap.IMapper\"/> instead.");
         writer.WriteLine(EditorBrowsableNever);
@@ -147,17 +187,27 @@ internal static partial class MappingEmitter
     private static void EmitGenericDispatcher(
         CodeWriter writer,
         string? ownMappingsClass,
-        IReadOnlyList<string> referencedClasses,
-        IReadOnlyList<(string Type, string Name)> projectionFields,
+        bool ownContextMappings,
+        GeneratedTypeNames typeNames,
+        IReadOnlyList<ProjectionField> projectionFields,
         ConsumerCapabilities capabilities)
     {
         var tables = new List<string>();
+        var projectionTables = new List<string>();
+        var contextTables = new List<string>();
         if (ownMappingsClass is not null)
         {
             tables.Add(ownMappingsClass);
+            projectionTables.Add(ownMappingsClass);
+            if (ownContextMappings)
+            {
+                contextTables.Add(ownMappingsClass);
+            }
         }
 
-        tables.AddRange(referencedClasses);
+        tables.AddRange(typeNames.ReferencedClasses);
+        projectionTables.AddRange(typeNames.ReferencedProjectionClasses);
+        contextTables.AddRange(typeNames.ReferencedContextClasses);
 
         var nullable = capabilities.UseNullableReferenceTypes ? "?" : "";
         var bang = capabilities.UseNullableReferenceTypes ? "!" : "";
@@ -166,12 +216,35 @@ internal static partial class MappingEmitter
         using (writer.Block("internal static class GeneratedMappings"))
         {
             // Same-project code written against the old single public class still finds these.
-            foreach (var (type, name) in projectionFields)
+            foreach (var field in projectionFields)
             {
-                writer.Summary($"Same as <see cref=\"{ownMappingsClass}.{name}\"/>.");
-                writer.WriteLine($"public static {type} {name} => {ownMappingsClass}.{name};");
+                writer.Summary($"Same as <see cref=\"{ownMappingsClass}.{field.Name}\"/>.");
+                writer.WriteLine($"public static {field.ExpressionType} {field.Name} => {ownMappingsClass}.{field.Name};");
                 writer.WriteLine();
             }
+
+            writer.Summary("Projects <paramref name=\"source\"/> to <typeparamref name=\"TDestination\"/> with the generated, query-provider-translatable projection for its element type, across this project's generated mappings and those of the projects it references. The generic counterpart of the <c>ProjectTo{Dest}()</c> extension methods.");
+            writer.WriteLine("public static IQueryable<TDestination> ProjectedTo<TDestination>(this IQueryable source)");
+            using (writer.Block())
+            {
+                writer.WriteLine("if (source is null) throw new ArgumentNullException(nameof(source));");
+                if (projectionTables.Count > 0)
+                {
+                    writer.WriteLine($"IQueryable{nullable} result;");
+                    foreach (var table in projectionTables)
+                    {
+                        writer.WriteLine($"if ({table}.{GeneratorConstants.TryProjectToMethod}(source, typeof(TDestination), out result)) return (IQueryable<TDestination>)result{bang};");
+                    }
+                }
+
+                writer.WriteLine("throw new global::System.InvalidOperationException(");
+                using (writer.Indent())
+                {
+                    writer.WriteLine("$\"No generated projection exists from {source.ElementType} to {typeof(TDestination)}. Either no mapping is declared for that pair, or its projection wasn't generated (see diagnostics AM002 and AM028).\");");
+                }
+            }
+
+            writer.WriteLine();
 
             writer.Summary("Maps <paramref name=\"source\"/> to a new <typeparamref name=\"TDestination\"/> instance, resolved by its runtime type.");
             writer.WriteLine("public static TDestination Map<TDestination>(object source)");
@@ -218,6 +291,59 @@ internal static partial class MappingEmitter
                     writer.WriteLine("$\"No generated mapping exists from {typeof(TSource)} to {typeof(TDestination)}.\");");
                 }
             }
+
+            writer.WriteLine();
+
+            writer.Summary("Maps <paramref name=\"source\"/> to a new <typeparamref name=\"TDestination\"/> instance, resolved by its runtime type, passing <paramref name=\"context\"/> to a mapping declared with a <c>Context</c>. A mapping without one ignores it.");
+            writer.WriteLine("public static TDestination Map<TDestination>(object source, object context)");
+            using (writer.Block())
+            {
+                writer.WriteLine("if (source is null) throw new ArgumentNullException(nameof(source));");
+                writer.WriteLine("if (context is null) throw new ArgumentNullException(nameof(context));");
+                EmitContextTryChain(writer, contextTables, tables, $"{GeneratorConstants.TryMapWithContextMethod}(source, typeof(TDestination), context, out result)", "TryMap(source, typeof(TDestination), out result)", nullable, bang);
+                writer.WriteLine("throw new global::System.InvalidOperationException(");
+                using (writer.Indent())
+                {
+                    writer.WriteLine("$\"No generated mapping exists from {source.GetType()} to {typeof(TDestination)}.\");");
+                }
+            }
+
+            writer.WriteLine();
+
+            writer.Summary("Maps <paramref name=\"source\"/> into the existing <paramref name=\"destination\"/> instance, passing <paramref name=\"context\"/> to a mapping declared with a <c>Context</c>. A mapping without one ignores it.");
+            writer.WriteLine("public static TDestination Map<TSource, TDestination>(TSource source, TDestination destination, object context)");
+            using (writer.Block())
+            {
+                writer.WriteLine("if (object.ReferenceEquals(source, null)) throw new ArgumentNullException(nameof(source));");
+                writer.WriteLine("if (object.ReferenceEquals(destination, null)) throw new ArgumentNullException(nameof(destination));");
+                writer.WriteLine("if (context is null) throw new ArgumentNullException(nameof(context));");
+                EmitContextTryChain(writer, contextTables, tables, $"{GeneratorConstants.TryMapIntoWithContextMethod}(source, destination, context, out result)", "TryMapInto(source, destination, out result)", nullable, bang);
+                writer.WriteLine("throw new global::System.InvalidOperationException(");
+                using (writer.Indent())
+                {
+                    writer.WriteLine("$\"No generated mapping exists from {typeof(TSource)} to {typeof(TDestination)}.\");");
+                }
+            }
+        }
+    }
+
+    private static void EmitContextTryChain(
+        CodeWriter writer, IReadOnlyList<string> contextTables, IReadOnlyList<string> tables, string contextCall, string call, string nullable, string bang)
+    {
+        if (contextTables.Count + tables.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteLine($"object{nullable} result;");
+        foreach (var table in contextTables)
+        {
+            writer.WriteLine($"if ({table}.{contextCall}) return (TDestination)result{bang};");
+        }
+
+        foreach (var table in tables)
+        {
+            writer.WriteLine($"if ({table}.{call}) return (TDestination)result{bang};");
         }
     }
 
@@ -282,6 +408,15 @@ internal static partial class MappingEmitter
             writer.WriteLine();
             writer.WriteLine("/// <inheritdoc/>");
             writer.WriteLine("public TDestination Map<TSource, TDestination>(TSource source, TDestination destination) => GeneratedMappings.Map<TSource, TDestination>(source, destination);");
+            writer.WriteLine();
+            writer.WriteLine("/// <inheritdoc/>");
+            writer.WriteLine("public TDestination Map<TDestination>(object source, object context) => GeneratedMappings.Map<TDestination>(source, context);");
+            writer.WriteLine();
+            writer.WriteLine("/// <inheritdoc/>");
+            writer.WriteLine("public TDestination Map<TSource, TDestination>(TSource source, TDestination destination, object context) => GeneratedMappings.Map<TSource, TDestination>(source, destination, context);");
+            writer.WriteLine();
+            writer.WriteLine("/// <inheritdoc/>");
+            writer.WriteLine("public IQueryable<TDestination> ProjectedTo<TDestination>(IQueryable source) => GeneratedMappings.ProjectedTo<TDestination>(source);");
         }
     }
 
