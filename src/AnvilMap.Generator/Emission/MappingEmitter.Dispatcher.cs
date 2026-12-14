@@ -213,6 +213,7 @@ internal static partial class MappingEmitter
         var bang = capabilities.UseNullableReferenceTypes ? "!" : "";
 
         writer.Summary("Maps between types by their runtime types, across this project's generated mappings and those of the projects it references.");
+        WriteGeneratedCodeAttributes(writer);
         using (writer.Block("internal static class GeneratedMappings"))
         {
             // Same-project code written against the old single public class still finds these.
@@ -398,6 +399,7 @@ internal static partial class MappingEmitter
     private static void EmitMapperService(CodeWriter writer)
     {
         writer.Summary("The <see cref=\"global::AnvilMap.IMapper\"/> implementation for this project, covering its own generated mappings and those of the projects it references.");
+        WriteGeneratedCodeAttributes(writer);
         using (writer.Block("internal sealed class AnvilMapService : global::AnvilMap.IMapper"))
         {
             writer.WriteLine("/// <inheritdoc/>");
@@ -430,6 +432,7 @@ internal static partial class MappingEmitter
         using (writer.Block("namespace Microsoft.Extensions.DependencyInjection"))
         {
             writer.Summary("Registers AnvilMap's generated <see cref=\"global::AnvilMap.IMapper\"/>.");
+            WriteGeneratedCodeAttributes(writer);
             using (writer.Block("internal static class AnvilMapServiceCollectionExtensions"))
             {
                 writer.Summary("Registers <see cref=\"global::AnvilMap.IMapper\"/> as a singleton covering this project's generated mappings and those of the projects it references. Does nothing if an <see cref=\"global::AnvilMap.IMapper\"/> is already registered.");

@@ -6,6 +6,22 @@ All notable changes to this project are documented here. Format based on
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-14
+
+Patch release with no API changes.
+
+### Changed
+
+- Every generated type is marked `[GeneratedCode("AnvilMap.Generator", "<version>")]` and
+  `[ExcludeFromCodeCoverage]`, so code analysis and coverage tools (e.g. SonarQube, coverlet,
+  Microsoft code coverage) recognize it as generated and leave it out of coverage numbers.
+
+### Fixed
+
+- USAGE.md's "Inspecting the generated code" setup was missing the `Compile Remove` line, without
+  which the next build compiles the written-out files a second time and fails with duplicate types.
+  It now also says to git-ignore the output folder.
+
 ## [3.0.0] - 2026-12-14
 
 Breaking changes: `IMapper` has three new members, and the `[MapCollectionKey]` key properties are

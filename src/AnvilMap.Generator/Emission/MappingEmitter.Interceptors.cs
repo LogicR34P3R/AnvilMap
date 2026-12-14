@@ -67,6 +67,7 @@ internal static partial class MappingEmitter
         writer.WriteLine("// Intercepts direct GeneratedMappings.Map<TSource,TDestination>(...) calls the generator");
         writer.WriteLine("// found statically visible in this consumer's source, redirecting them straight to the concrete");
         writer.WriteLine("// To{Dest}() method - additive only, the dispatcher above still handles everything else.");
+        WriteGeneratedCodeAttributes(writer);
         using (writer.Block("file static class Interceptors"))
         {
             var index = 0;
@@ -118,6 +119,7 @@ internal static partial class MappingEmitter
         using (writer.Block("namespace System.Runtime.CompilerServices"))
         {
             writer.WriteLine("[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]");
+            WriteGeneratedCodeAttributes(writer);
             using (writer.Block("file sealed class InterceptsLocationAttribute : Attribute"))
             {
                 writer.WriteLine("public InterceptsLocationAttribute(int version, string data) { }");
