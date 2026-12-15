@@ -46,7 +46,8 @@ internal static partial class MappingEmitter
                     Diagnostics.NoParameterlessConstructor,
                     Location.None,
                     mapping.Source.DisplayName,
-                    mapping.Destination.DisplayName));
+                    mapping.Destination.DisplayName,
+                    mapping.ConstructorMismatchReason ?? "it has no public constructor with parameters"));
                 continue;
             }
 

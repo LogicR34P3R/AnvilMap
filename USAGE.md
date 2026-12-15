@@ -1152,6 +1152,34 @@ Positional records (`record UserDto(int Id, string Name);`) are supported too �
 matches the record's own constructor against already-mapped properties and calls it directly,
 both imperatively and in the SQL projection.
 
+The same goes for ordinary classes without a parameterless constructor, such as types from an
+external SDK. Each constructor parameter is matched to a destination property by name, ignoring
+case (`name` → `Name`), and get-only properties count, since the constructor is what sets them.
+A parameter takes the value the property would get, so a `[MapUsing]` on the property supplies a
+computed argument:
+
+```csharp
+[MapTo(typeof(ExternalItem))]
+[MapUsing(typeof(ExternalItem), nameof(ExternalItem.Count), nameof(CountOrNull))]
+public sealed class Item
+{
+    public string Name { get; set; } = "";
+    public int Count { get; set; }
+
+    public static int? CountOrNull(Item source) => source.Count == 0 ? null : source.Count;
+}
+
+public sealed class ExternalItem(string name, int? count)
+{
+    public string Name { get; } = name;
+    public int? Count { get; } = count;
+}
+```
+
+The property's type has to convert implicitly to the parameter's (`int` to `int?` is fine). The
+constructor with the most parameters that can all be matched is used. When none can, AM006 names
+the first parameter that couldn't be matched, and why.
+
 ## Guarding against cyclic object graphs
 
 If a type maps into itself somewhere in its own graph (e.g. `Category.Parent`/`Children` both
@@ -1259,7 +1287,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM003 | Error | Incompatible property types — no implicit conversion and no nested mapping declared. |
 | AM004 | Error | `[MapCondition]` references a method that doesn't exist or has the wrong signature. |
 | AM005 | Info | A `[MapCondition]`-gated property was left out of the SQL projection (still honored by the imperative mapper); set `IncludeInProjection` to keep it. |
-| AM006 | Warning | The destination has no usable constructor (no parameterless constructor, and no constructor whose parameters all resolve to already-mapped, unconditioned properties) — the mapping was skipped entirely. |
+| AM006 | Warning | The destination has no usable constructor (no parameterless constructor, and no constructor whose parameters all resolve to mapped, unconditioned properties) — the mapping was skipped entirely. The message names the first parameter that couldn't be matched. |
 | AM007 | Warning | `[MapCondition]` on an `init`-only destination property isn't supported — the property was left out. |
 | AM008 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because the destination has `init`-only properties or is built through a constructor (e.g. a positional record). |
 | AM009 | Error | `[MapUsing]` references a method that doesn't exist or has the wrong signature/return type. |

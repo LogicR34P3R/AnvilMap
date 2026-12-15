@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor NoParameterlessConstructor = new(
         id: "AM006",
         title: "Destination has no accessible parameterless constructor",
-        messageFormat: "Mapping from '{0}' to '{1}' was skipped entirely because the destination has no accessible parameterless constructor and no constructor whose parameters could all be matched to already-mapped, unconditioned properties by name and type (for example, a positional record with a required parameter that has no matching source property, or one gated by [MapCondition]). Add a parameterless constructor, restructure the destination, or make every constructor parameter resolvable.",
+        messageFormat: "Mapping from '{0}' to '{1}' was skipped entirely because the destination has no accessible parameterless constructor and no constructor whose parameters could all be matched to mapped, unconditioned properties: {2}. Add a parameterless constructor, map the missing property, or make every constructor parameter resolvable.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);

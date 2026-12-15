@@ -27,7 +27,8 @@ internal sealed record MappingModel(
     bool ReplaceOnTypeMismatch = false,
     bool IncludesSupportUpdateInPlace = false,
     bool? StrictProjection = null,
-    Location? Location = null)
+    Location? Location = null,
+    string? ConstructorMismatchReason = null)
 {
     public string MethodName => CustomMethodName ?? "To" + Destination.SimpleName;
 

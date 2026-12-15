@@ -65,7 +65,7 @@ internal static partial class MappingResolver
             return $"its element type '{elementDestination.ToDisplayString()}' is a value type, so existing items can't be updated in place";
         }
 
-        if (destinationProperty.SetMethod!.IsInitOnly)
+        if (destinationProperty.SetMethod is null || destinationProperty.SetMethod.IsInitOnly)
         {
             return "it's init-only, so the collection can't be updated after construction";
         }

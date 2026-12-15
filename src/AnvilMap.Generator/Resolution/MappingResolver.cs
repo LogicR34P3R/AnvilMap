@@ -57,13 +57,16 @@ internal static partial class MappingResolver
             .ToDictionary(p => p.Name);
 
         var properties = new List<PropertyMappingModel>();
+        var constructorOnlyCandidates = ConstructorOnlyCandidates(destination);
 
         // Tries each strategy in order: [MapUsing] converter, name match, kind resolution,
         // then [MapCondition] gate. Unmatched properties are reported (AM001/AM003/AM004/
         // AM009) and left out.
         foreach (var destinationProperty in GetInstanceProperties(destination))
         {
-            if (destinationProperty.SetMethod is null)
+            var isConstructorOnly = destinationProperty.SetMethod is null;
+
+            if (isConstructorOnly && !constructorOnlyCandidates.Contains(destinationProperty.Name))
             {
                 continue;
             }
@@ -200,7 +203,7 @@ internal static partial class MappingResolver
                     TypeModel.From(destinationProperty.Type),
                     ConditionMethodName: converterCondition.MethodName,
                     ConditionAcceptsDestination: converterCondition.AcceptsDestination,
-                    DestinationIsInitOnly: destinationProperty.SetMethod!.IsInitOnly,
+                    DestinationIsInitOnly: IsInitOnlyOrGetOnly(destinationProperty),
                     DestinationIsRequired: destinationProperty.IsRequired,
                     ConverterMethodName: converter.Name,
                     DefaultValueLiteral: converterDefault,
@@ -210,7 +213,8 @@ internal static partial class MappingResolver
                     ConditionAcceptsContext: converterCondition.AcceptsContext,
                     SkipNullConvertedValue: ResolveSkipNullConvertedValue(declaration, destinationProperty, converter, converterDefault, report),
                     ProjectionConverterMethodName: projectionConverter?.Name,
-                    InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, converterCondition, destinationProperty, source, destination, report)));
+                    InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, converterCondition, destinationProperty, source, destination, report),
+                    DestinationIsConstructorOnly: isConstructorOnly));
 
                 continue;
             }
@@ -281,7 +285,7 @@ internal static partial class MappingResolver
                         sourceName!,
                         explicitPathFailureReason ?? $"'{source.ToDisplayString()}' has no accessible property called '{sourceName}'"));
                 }
-                else
+                else if (!isConstructorOnly)
                 {
                     var suggestion = NameSuggestion.FindClosest(destinationProperty.Name, sourceProperties.Keys);
                     var location = destinationProperty.Locations.FirstOrDefault() ?? Location.None;
@@ -358,7 +362,7 @@ internal static partial class MappingResolver
 
             var updateNestedInPlace = declaration.UpdateNestedInPlace &&
                 resolution.Kind == PropertyMappingKind.Nested &&
-                !destinationProperty.SetMethod!.IsInitOnly;
+                !IsInitOnlyOrGetOnly(destinationProperty);
 
             if (updateNestedInPlace && destinationProperty.Type.IsValueType)
             {
@@ -378,7 +382,7 @@ internal static partial class MappingResolver
                     || sourceProperty.Type.IsValueType && sourceProperty.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T,
                 conditionMethodName,
                 conditionAcceptsDestination,
-                destinationProperty.SetMethod!.IsInitOnly,
+                IsInitOnlyOrGetOnly(destinationProperty),
                 destinationProperty.IsRequired,
                 resolution.DestinationShape,
                 DefaultValueLiteral: propertyDefault,
@@ -392,7 +396,8 @@ internal static partial class MappingResolver
                 SkipNullSourcePaths: ResolveSkipNullSourcePaths(declaration, destinationProperty, sourcePath ?? new[] { sourceProperty }, propertyDefault, report),
                 InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, condition, destinationProperty, source, destination, report),
                 NullGuardedSourcePaths: NullGuardedPrefixes(sourcePath),
-                EnumToStringProjection: resolution.EnumConversion == EnumConversionKind.ToString ? EnumToStringProjectionTemplate(sourceProperty.Type) : null));
+                EnumToStringProjection: resolution.EnumConversion == EnumConversionKind.ToString ? EnumToStringProjectionTemplate(sourceProperty.Type) : null,
+                DestinationIsConstructorOnly: isConstructorOnly));
         }
 
         foreach (var unknownKeyProperty in explicitCollectionKeys.Keys.Where(name => !visitedDestinationProperties.Contains(name)))
@@ -450,9 +455,12 @@ internal static partial class MappingResolver
         // No parameterless constructor (e.g. a positional record): try to find a constructor
         // whose parameters all correspond to properties already resolved above, so
         // MappingEmitter can build `new Dest(args...)` instead of skipping the mapping (AM006).
-        var constructorParameterProperties = hasParameterlessConstructor || destinationIsAbstract
-            ? null
-            : TryMatchConstructor(destination, properties);
+        var (constructorParameterProperties, constructorMismatchReason) = hasParameterlessConstructor || destinationIsAbstract
+            ? (null, null)
+            : TryMatchConstructor(compilation, destination, properties);
+
+        var constructorArguments = new HashSet<string>(constructorParameterProperties ?? Array.Empty<string>());
+        properties.RemoveAll(p => p.DestinationIsConstructorOnly && !constructorArguments.Contains(p.DestinationPropertyName));
 
         var includes = ResolveIncludes(compilation, graph, declaration, includesReport);
 
@@ -469,6 +477,7 @@ internal static partial class MappingResolver
             destinationIsAbstract,
             declaration.ReplaceOnTypeMismatch,
             StrictProjection: declaration.StrictProjection,
+            ConstructorMismatchReason: constructorMismatchReason,
             Location: declaration.AttributeLocation is { SourceTree: { } attributeTree } attributeLocation && compilation.ContainsSyntaxTree(attributeTree) ? attributeLocation : null);
     }
 
@@ -499,53 +508,103 @@ internal static partial class MappingResolver
         }
     }
 
-    // Only matches a constructor when *every* parameter resolves to an already-mapped,
-    // unconditioned property of the exact same type - falling back to null (AM006 skip) on
-    // any ambiguity is safer than guessing wrong and emitting code that double-assigns or
-    // misses a required argument. Excludes the compiler-synthesized record copy constructor
-    // (single parameter of the destination's own type) and prefers the constructor with the
-    // most parameters when several match, since that's the positional one for a typical record.
-    private static IReadOnlyList<string>? TryMatchConstructor(
+    private static (IReadOnlyList<string>? PropertyNames, string? MismatchReason) TryMatchConstructor(
+        Compilation compilation,
         INamedTypeSymbol destination,
         IReadOnlyList<PropertyMappingModel> properties)
     {
         var resolvedByName = properties.ToDictionary(p => p.DestinationPropertyName);
+        var destinationProperties = GetInstanceProperties(destination).Where(p => !p.IsIndexer).ToList();
+        string? firstMismatch = null;
 
-        var candidates = destination.InstanceConstructors
+        foreach (var constructor in PublicConstructorCandidates(destination))
+        {
+            var propertyNames = new List<string>(constructor.Parameters.Length);
+            string? mismatch = null;
+
+            foreach (var parameter in constructor.Parameters)
+            {
+                var property = FindPropertyForParameter(destinationProperties, parameter.Name, out var ambiguous);
+
+                mismatch = property switch
+                {
+                    null when ambiguous => "matches several properties that differ only by case",
+                    null => $"has no property named '{parameter.Name}' (ignoring case)",
+                    { } p when !resolvedByName.ContainsKey(p.Name) => $"matches property '{p.Name}', which isn't mapped from the source",
+                    { } p when resolvedByName[p.Name].ConditionMethodName is not null => $"matches property '{p.Name}', which has a [MapCondition]",
+                    { } p when !IsImplicitlyConvertible(compilation, p.Type, parameter.Type) => $"is '{parameter.Type.ToDisplayString()}', and property '{p.Name}' is '{p.Type.ToDisplayString()}'",
+                    _ => null
+                };
+
+                if (mismatch is not null)
+                {
+                    mismatch = $"parameter '{parameter.Name}' of '{constructor.ToDisplayString()}' {mismatch}";
+                    break;
+                }
+
+                propertyNames.Add(property!.Name);
+            }
+
+            if (mismatch is null)
+            {
+                return (propertyNames, null);
+            }
+
+            firstMismatch ??= mismatch;
+        }
+
+        return (null, firstMismatch ?? "it has no public constructor with parameters");
+    }
+
+    private static IEnumerable<IMethodSymbol> PublicConstructorCandidates(INamedTypeSymbol destination)
+        => destination.InstanceConstructors
             .Where(c => c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length > 0)
             .Where(c => !(c.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(c.Parameters[0].Type, destination)))
             .OrderByDescending(c => c.Parameters.Length);
 
-        foreach (var constructor in candidates)
+    private static IPropertySymbol? FindPropertyForParameter(IReadOnlyList<IPropertySymbol> properties, string parameterName, out bool ambiguous)
+    {
+        ambiguous = false;
+        var exact = properties.FirstOrDefault(p => p.Name == parameterName);
+
+        if (exact is not null)
         {
-            var parameterNames = new List<string>(constructor.Parameters.Length);
-            var isMatch = true;
+            return exact;
+        }
 
-            foreach (var parameter in constructor.Parameters)
+        var matches = properties.Where(p => string.Equals(p.Name, parameterName, StringComparison.OrdinalIgnoreCase)).ToList();
+        ambiguous = matches.Count > 1;
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
+    private static bool IsImplicitlyConvertible(Compilation compilation, ITypeSymbol from, ITypeSymbol to)
+        => SymbolEqualityComparer.Default.Equals(from, to) || compilation.ClassifyCommonConversion(from, to).IsImplicit;
+
+    private static bool IsInitOnlyOrGetOnly(IPropertySymbol property)
+        => property.SetMethod is null || property.SetMethod.IsInitOnly;
+
+    private static HashSet<string> ConstructorOnlyCandidates(INamedTypeSymbol destination)
+    {
+        var candidates = new HashSet<string>();
+
+        if (destination.IsAbstract || destination.InstanceConstructors.Any(c => c.Parameters.Length == 0))
+        {
+            return candidates;
+        }
+
+        var parameterNames = new HashSet<string>(
+            PublicConstructorCandidates(destination).SelectMany(c => c.Parameters).Select(p => p.Name),
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var property in GetInstanceProperties(destination))
+        {
+            if (property.SetMethod is null && property.GetMethod is not null && !property.IsIndexer && parameterNames.Contains(property.Name))
             {
-                var property = destination.GetMembers(parameter.Name)
-                    .OfType<IPropertySymbol>()
-                    .FirstOrDefault(p => !p.IsStatic);
-
-                if (property is null ||
-                    !SymbolEqualityComparer.Default.Equals(property.Type, parameter.Type) ||
-                    !resolvedByName.TryGetValue(parameter.Name, out var resolved) ||
-                    resolved.ConditionMethodName is not null)
-                {
-                    isMatch = false;
-                    break;
-                }
-
-                parameterNames.Add(parameter.Name);
-            }
-
-            if (isMatch)
-            {
-                return parameterNames;
+                candidates.Add(property.Name);
             }
         }
 
-        return null;
+        return candidates;
     }
 
     // [MapDefault] only ever applies to a Direct or Converted property whose coalesce-against

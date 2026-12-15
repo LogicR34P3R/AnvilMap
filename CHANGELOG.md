@@ -6,6 +6,15 @@ All notable changes to this project are documented here. Format based on
 
 ## [Unreleased]
 
+### Fixed
+
+- A destination without a parameterless constructor is built through its constructor when it's an
+  ordinary class too, not only a positional record. Parameters now match properties ignoring case
+  (`name` → `Name`), get-only properties set by the constructor are mapped as its arguments, and a
+  property whose type converts implicitly to the parameter's (`int` → `int?`) is accepted. Such
+  types (e.g. from an external SDK) were previously skipped with AM006. AM006 now names the first
+  parameter that couldn't be matched, and why.
+
 ## [3.0.1] - 2026-12-14
 
 Patch release with no API changes.
