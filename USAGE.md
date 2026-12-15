@@ -549,8 +549,15 @@ Other details:
   source is `null` too).
 - With a key type that can be `null`, destination items with a `null` key are left alone and
   source items with a `null` key are always added.
-- Two destination items with the same key throw `InvalidOperationException`, rather than one of
-  them being silently dropped.
+- Two destination items with the same key throw `InvalidOperationException` by default, rather
+  than one of them being silently dropped. Set `DuplicateKeys = DuplicateKeyBehavior.MatchInOrder`
+  when duplicates are expected (e.g. several new items with `Id` 0): each source item then takes
+  the first remaining destination item with its key, each destination item is matched at most
+  once, and duplicate source keys are fine too. It has the same result as an equivalent
+  `MatchUsing`, at the cost of a dictionary lookup.
+- Matched items keep their position in the destination collection, and new items are appended
+  in source order. The destination isn't reordered to follow the source.
+- A `null` item in the source collection throws `NullReferenceException`.
 - The source key's type must be implicitly convertible to the destination key's type.
 - The element pair needs its own mapping with a two-argument overload, and so does the mapping
   carrying the attribute. The destination collection's type must support `Add` and `Remove`
@@ -620,8 +627,8 @@ public sealed class BoardDto
 | `MatchUsing` | Anything else: case-insensitive or normalized comparisons, ranges or tolerances, "this property *or* that one" (`Id`, or `ExternalRef` while `Id` is still 0), or a match that needs the mapping context. | Every source item is compared with every remaining destination item, so time grows with *source × destination* count. Fine for tens or a few hundred items. For large collections, prefer a key. |
 
 Start with a key whenever the comparison is plain equality, even across several properties. Keys
-are faster, and they detect two destination items with the same key (`InvalidOperationException`),
-which `MatchUsing` can't do.
+are faster, and they detect two destination items with the same key (`InvalidOperationException`,
+unless `DuplicateKeys = MatchInOrder`), which `MatchUsing` can't do.
 
 ## Updating nested objects in place
 
@@ -1078,7 +1085,8 @@ Core that's the safe choice: silently swapping a tracked entity for a new object
 causes tracking conflicts or orphaned rows. Set `OnTypeMismatch = TypeMismatchBehavior.Replace` on
 the `[MapTo]`/`[MapFrom]`/`[MapBetween]` to get a new instance of the right type returned instead.
 Then use the return value: a keyed collection update (`[MapCollectionKey]`) or
-`UpdateNestedInPlace` puts the new instance in place of the old one for you.
+`UpdateNestedInPlace` puts the new instance in place of the old one for you (at the same index, when
+the collection is an `IList<T>`).
 
 For a tree where items can move between collections, matching per collection isn't enough: a
 moved item would be removed in one place and recreated in the other. Keep that part hand-written

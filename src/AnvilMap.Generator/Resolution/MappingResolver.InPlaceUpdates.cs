@@ -132,7 +132,7 @@ internal static partial class MappingResolver
             parts.Add(new CollectionKeyPart(sourceKey.Name, destinationKey.Name, TypeModel.From(keyType), keyNullable));
         }
 
-        model = new CollectionKeyModel(parts, key.RemoveUnmatched, TreatNullSourceAsEmpty: key.TreatNullSourceAsEmpty);
+        model = new CollectionKeyModel(parts, key.RemoveUnmatched, TreatNullSourceAsEmpty: key.TreatNullSourceAsEmpty, MatchDuplicatesInOrder: key.MatchDuplicatesInOrder);
 
         return null;
     }

@@ -12,6 +12,15 @@ All notable changes to this project are documented here. Format based on
   collection is treated as empty, so existing items are removed (or kept with
   `OnUnmatched = Keep`) while the collection object stays. The default, `LeaveUnchanged`, keeps
   today's behavior.
+- `[MapCollectionKey(..., DuplicateKeys = DuplicateKeyBehavior.MatchInOrder)]`: duplicate keys on
+  either side are matched in collection order, each existing item at most once, instead of
+  throwing. Same result as an equivalent `MatchUsing`, with a dictionary lookup.
+
+### Changed
+
+- With `OnTypeMismatch = Replace`, a keyed collection update puts the replacement at the old item's
+  index when the collection is an `IList<T>`, instead of removing the old item and appending the new
+  one at the end.
 
 ### Fixed
 

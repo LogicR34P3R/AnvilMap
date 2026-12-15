@@ -104,4 +104,11 @@ public sealed class MapCollectionKeyAttribute : Attribute
     /// <see cref="NullSourceBehavior.LeaveUnchanged"/> by default.
     /// </summary>
     public NullSourceBehavior OnNullSource { get; set; }
+
+    /// <summary>
+    /// What happens when several existing destination items have the same key.
+    /// <see cref="DuplicateKeyBehavior.Throw"/> by default. Has no effect with
+    /// <see cref="MatchUsing"/>, which always matches in collection order.
+    /// </summary>
+    public DuplicateKeyBehavior DuplicateKeys { get; set; }
 }

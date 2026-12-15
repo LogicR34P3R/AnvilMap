@@ -724,4 +724,94 @@ public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new();
 
         Assert.Equal("True:0:null", output);
     }
+
+    private const string DuplicateScenario = @"
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var a = new Rule { Id = 0, Name = ""a"" };
+        var b = new Rule { Id = 0, Name = ""b"" };
+        var c = new Rule { Id = 5, Name = ""c"" };
+        var d = new Rule { Id = 5, Name = ""d"" };
+        var entity = new Board { Rules = { a, b, c, d } };
+        var dto = new BoardDto
+        {
+            Rules =
+            {
+                new RuleDto { Id = 5, Name = ""x"" },
+                new RuleDto { Id = 0, Name = ""y"" },
+                new RuleDto { Id = 0, Name = ""z"" },
+                new RuleDto { Id = 0, Name = ""w"" },
+            }
+        };
+
+        dto.ToBoard(entity);
+
+        string Which(Rule r) => ReferenceEquals(r, a) ? ""a"" : ReferenceEquals(r, b) ? ""b"" : ReferenceEquals(r, c) ? ""c"" : ReferenceEquals(r, d) ? ""d"" : ""new"";
+        return string.Join("","", entity.Rules.Select(r => $""{Which(r)}={r.Id}:{r.Name}""));
+    }
+}
+";
+
+    [Theory]
+    [InlineData("nameof(RuleDto.Id), nameof(Rule.Id), DuplicateKeys = DuplicateKeyBehavior.MatchInOrder")]
+    [InlineData("MatchUsing = nameof(BoardDto.Same)")]
+    public void DuplicateKeys_MatchInCollectionOrder_KeepRetainedOrder_AndAppendNewItems(string keyArguments)
+    {
+        var output = Run(Types + $@"
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), {keyArguments})]
+public sealed class BoardDto
+{{
+    public List<RuleDto> Rules {{ get; set; }} = new();
+    internal static bool Same(RuleDto source, Rule existing) => source.Id == existing.Id;
+}}
+" + DuplicateScenario);
+
+        Assert.Equal("a=0:y,b=0:z,c=5:x,new=0:w", output);
+    }
+
+    [Fact]
+    public void DuplicateDestinationKeys_ThrowByDefault()
+    {
+        var output = Run(Types + @"
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+" + DuplicateScenario.Replace("dto.ToBoard(entity);", "try { dto.ToBoard(entity); } catch (InvalidOperationException ex) { return ex.Message; }"));
+
+        Assert.Equal("Duplicate key '0' in destination collection 'Rules'.", output);
+    }
+
+    [Fact]
+    public void NullSourceElement_ThrowsNullReferenceException()
+    {
+        var output = Run(Types + @"
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto?> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        try
+        {
+            new BoardDto { Rules = { null } }.ToBoard(new Board());
+            return ""mapped"";
+        }
+        catch (NullReferenceException)
+        {
+            return ""null reference"";
+        }
+    }
+}
+");
+
+        Assert.Equal("null reference", output);
+    }
 }
