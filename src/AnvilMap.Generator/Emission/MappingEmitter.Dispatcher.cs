@@ -43,7 +43,8 @@ internal static partial class MappingEmitter
         writer.WriteLine(useFrozenDictionary
             ? "// System.Collections.Frozen.FrozenDictionary is available on this target framework (.NET 8+) - used below."
             : "// System.Collections.Frozen.FrozenDictionary is not available on this target framework (requires .NET 8+) - falling back to Dictionary.");
-        writer.WriteLine($"private static readonly {mapType} _map =");
+        var tables = writer.Block("private static class DispatchTables");
+        writer.WriteLine($"internal static readonly {mapType} Map =");
         using (writer.Indent())
         {
             writer.WriteLine("new Dictionary<(Type, Type), Func<object, object>>");
@@ -79,7 +80,7 @@ internal static partial class MappingEmitter
 
         writer.WriteLine();
 
-        writer.WriteLine($"private static readonly {mapIntoType} _mapInto =");
+        writer.WriteLine($"internal static readonly {mapIntoType} MapInto =");
         using (writer.Indent())
         {
             writer.WriteLine("new Dictionary<(Type, Type), Func<object, object, object>>");
@@ -106,7 +107,7 @@ internal static partial class MappingEmitter
 
         writer.WriteLine();
 
-        writer.WriteLine($"private static readonly {projectionTableType} _projectTo =");
+        writer.WriteLine($"internal static readonly {projectionTableType} ProjectTo =");
         using (writer.Indent())
         {
             writer.WriteLine("new Dictionary<(Type, Type), Func<IQueryable, IQueryable>>");
@@ -120,6 +121,7 @@ internal static partial class MappingEmitter
             }
         }
 
+        tables.Dispose();
         writer.WriteLine();
         var nullable = capabilities.UseNullableReferenceTypes ? "?" : "";
         var nullValue = capabilities.UseNullableReferenceTypes ? "null!" : "null";
@@ -129,7 +131,7 @@ internal static partial class MappingEmitter
         writer.WriteLine($"public static bool {GeneratorConstants.TryProjectToMethod}(IQueryable source, Type destinationType, out IQueryable{nullable} result)");
         using (writer.Block())
         {
-            writer.WriteLine("if (_projectTo.TryGetValue((source.ElementType, destinationType), out var project))");
+            writer.WriteLine("if (DispatchTables.ProjectTo.TryGetValue((source.ElementType, destinationType), out var project))");
             using (writer.Block())
             {
                 writer.WriteLine("result = project(source);");
@@ -148,7 +150,7 @@ internal static partial class MappingEmitter
         writer.WriteLine($"public static bool TryMap(object source, Type destinationType, out object{nullable} result)");
         using (writer.Block())
         {
-            writer.WriteLine("if (_map.TryGetValue((source.GetType(), destinationType), out var mapper))");
+            writer.WriteLine("if (DispatchTables.Map.TryGetValue((source.GetType(), destinationType), out var mapper))");
             using (writer.Block())
             {
                 writer.WriteLine("result = mapper(source);");
@@ -167,7 +169,7 @@ internal static partial class MappingEmitter
         writer.WriteLine($"public static bool TryMapInto(object source, object destination, out object{nullable} result)");
         using (writer.Block())
         {
-            writer.WriteLine("if (_mapInto.TryGetValue((source.GetType(), destination.GetType()), out var mapper))");
+            writer.WriteLine("if (DispatchTables.MapInto.TryGetValue((source.GetType(), destination.GetType()), out var mapper))");
             using (writer.Block())
             {
                 writer.WriteLine("result = mapper(source, destination);");
