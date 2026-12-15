@@ -661,4 +661,67 @@ public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 ");
         Assert.Contains(duplicate.GeneratorDiagnostics, d => d.Id == "AM017" && d.GetMessage().Contains("[MapCollectionKey]"));
     }
+
+    private const string NullSourceScenario = @"
+public sealed class Board { public List<Rule>? Rules { get; set; } = new(); }
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var rules = new List<Rule> { new Rule { Id = 1 }, new Rule { Id = 2 } };
+        var entity = new Board { Rules = rules };
+        new BoardDto { Rules = null }.ToBoard(entity);
+
+        var empty = new Board { Rules = null };
+        new BoardDto { Rules = null }.ToBoard(empty);
+
+        return $""{ReferenceEquals(entity.Rules, rules)}:{entity.Rules!.Count}:{(empty.Rules is null ? ""null"" : ""set"")}"";
+    }
+}
+";
+
+    [Theory]
+    [InlineData("nameof(RuleDto.Id), nameof(Rule.Id), OnNullSource = NullSourceBehavior.TreatAsEmpty", "True:0:null")]
+    [InlineData("MatchUsing = nameof(BoardDto.Same), OnNullSource = NullSourceBehavior.TreatAsEmpty", "True:0:null")]
+    [InlineData("nameof(RuleDto.Id), nameof(Rule.Id), OnNullSource = NullSourceBehavior.TreatAsEmpty, OnUnmatched = UnmatchedItemBehavior.Keep", "True:2:null")]
+    [InlineData("nameof(RuleDto.Id), nameof(Rule.Id)", "True:2:null")]
+    public void NullSourceCollection_FollowsOnNullSource(string keyArguments, string expected)
+    {
+        var output = Run(Types + $@"
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), {keyArguments})]
+public sealed class BoardDto
+{{
+    public List<RuleDto>? Rules {{ get; set; }}
+    internal static bool Same(RuleDto source, Rule existing) => source.Id == existing.Id;
+}}
+" + NullSourceScenario);
+
+        Assert.Equal(expected, output);
+    }
+
+    [Fact]
+    public void OnNullSourceTreatAsEmpty_WinsOverSkipNullSourceValues()
+    {
+        var output = Run(Types + @"
+[MapTo(typeof(Board), SkipNullSourceValues = true)]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id), OnNullSource = NullSourceBehavior.TreatAsEmpty)]
+public sealed class BoardDto { public List<RuleDto>? Rules { get; set; } }
+" + NullSourceScenario);
+
+        Assert.Equal("True:0:null", output);
+    }
+
+    [Fact]
+    public void OnNullSourceTreatAsEmpty_WithNonNullableSourceAndAnUnmatchedNullAtRuntime_ClearsInsteadOfThrowing()
+    {
+        var output = Run(Types + @"
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id), OnNullSource = NullSourceBehavior.TreatAsEmpty)]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+" + NullSourceScenario.Replace("new BoardDto { Rules = null }", "new BoardDto { Rules = null! }"));
+
+        Assert.Equal("True:0:null", output);
+    }
 }

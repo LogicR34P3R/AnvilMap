@@ -17,7 +17,8 @@ namespace AnvilMap;
 /// The element pair needs its own mapping with a two-argument overload, and the destination
 /// collection's declared type must support <c>Add</c> and <c>Remove</c> (e.g. <c>List&lt;T&gt;</c>,
 /// <c>ICollection&lt;T&gt;</c>, <c>HashSet&lt;T&gt;</c>; not arrays or <c>ImmutableArray&lt;T&gt;</c>).
-/// A <see langword="null"/> source collection leaves the destination collection untouched; a
+/// A <see langword="null"/> source collection leaves the destination collection untouched, unless
+/// <see cref="OnNullSource"/> says to treat it as empty; a
 /// <see langword="null"/> destination collection is replaced with a newly mapped one. Has no
 /// effect on SQL projections, which always construct new instances.
 ///
@@ -97,4 +98,10 @@ public sealed class MapCollectionKeyAttribute : Attribute
     /// <see cref="UnmatchedItemBehavior.Remove"/> by default.
     /// </summary>
     public UnmatchedItemBehavior OnUnmatched { get; set; }
+
+    /// <summary>
+    /// What happens when the source collection is <see langword="null"/>.
+    /// <see cref="NullSourceBehavior.LeaveUnchanged"/> by default.
+    /// </summary>
+    public NullSourceBehavior OnNullSource { get; set; }
 }

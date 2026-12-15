@@ -6,6 +6,13 @@ All notable changes to this project are documented here. Format based on
 
 ## [Unreleased]
 
+### Added
+
+- `[MapCollectionKey(..., OnNullSource = NullSourceBehavior.TreatAsEmpty)]`: a `null` source
+  collection is treated as empty, so existing items are removed (or kept with
+  `OnUnmatched = Keep`) while the collection object stays. The default, `LeaveUnchanged`, keeps
+  today's behavior.
+
 ### Fixed
 
 - A destination without a parameterless constructor is built through its constructor when it's an

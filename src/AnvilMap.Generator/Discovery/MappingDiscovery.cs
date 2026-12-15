@@ -296,6 +296,10 @@ internal static class MappingDiscovery
             .FirstOrDefault(x => x.Key == "MatchUsing")
             .Value.Value as string;
 
+        var onNullSource = attribute.NamedArguments
+            .FirstOrDefault(x => x.Key == "OnNullSource")
+            .Value.Value as int? ?? 0;
+
         return !string.IsNullOrWhiteSpace(destinationProperty) &&
                sourceElementKeys is not null &&
                destinationElementKeys is not null
@@ -304,7 +308,8 @@ internal static class MappingDiscovery
                 sourceElementKeys,
                 destinationElementKeys,
                 RemoveUnmatched: onUnmatched == 0,
-                string.IsNullOrWhiteSpace(matchUsing) ? null : matchUsing)
+                string.IsNullOrWhiteSpace(matchUsing) ? null : matchUsing,
+                TreatNullSourceAsEmpty: onNullSource == 1)
             : null;
     }
 

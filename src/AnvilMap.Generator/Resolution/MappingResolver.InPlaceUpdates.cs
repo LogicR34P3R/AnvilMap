@@ -132,7 +132,7 @@ internal static partial class MappingResolver
             parts.Add(new CollectionKeyPart(sourceKey.Name, destinationKey.Name, TypeModel.From(keyType), keyNullable));
         }
 
-        model = new CollectionKeyModel(parts, key.RemoveUnmatched);
+        model = new CollectionKeyModel(parts, key.RemoveUnmatched, TreatNullSourceAsEmpty: key.TreatNullSourceAsEmpty);
 
         return null;
     }
@@ -183,7 +183,8 @@ internal static partial class MappingResolver
             key.RemoveUnmatched,
             chosen.Name,
             TypeModel.From(methodHost),
-            chosen.Parameters.Length == 3);
+            chosen.Parameters.Length == 3,
+            key.TreatNullSourceAsEmpty);
 
         return null;
     }

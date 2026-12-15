@@ -108,7 +108,29 @@ internal static partial class MappingEmitter
         var toElement = $"{property.ElementMethodName}";
         var replacement = BuildValueExpression(property with { SourceIsNullable = false, CollectionKey = null }, useNullableReferenceTypes);
 
-        using (property.SourceIsNullable && property.SkipNullSourcePaths is null ? writer.Block($"if ({sourceCollection} != null)") : writer.Block())
+        if (key.TreatNullSourceAsEmpty)
+        {
+            writer.WriteLine($"if ({sourceCollection} == null)");
+            using (writer.Block())
+            {
+                if (key.RemoveUnmatched)
+                {
+                    writer.WriteLine($"if ({destinationCollection} != null)");
+                    using (writer.Block())
+                    {
+                        writer.WriteLine($"foreach (var stale in new global::System.Collections.Generic.List<{elementType}>({destinationCollection}))");
+                        using (writer.Indent())
+                        {
+                            writer.WriteLine($"{destinationCollection}.Remove(stale);");
+                        }
+                    }
+                }
+            }
+
+            writer.WriteLine("else");
+        }
+
+        using (property.SourceIsNullable && property.SkipNullSourcePaths is null && !key.TreatNullSourceAsEmpty ? writer.Block($"if ({sourceCollection} != null)") : writer.Block())
         {
             writer.WriteLine($"if ({destinationCollection} == null)");
             using (writer.Block())

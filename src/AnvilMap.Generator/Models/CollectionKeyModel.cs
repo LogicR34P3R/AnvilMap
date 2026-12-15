@@ -7,7 +7,8 @@ internal sealed record CollectionKeyModel(
     bool RemoveUnmatched,
     string? MatchMethodName = null,
     TypeModel? MatchMethodHost = null,
-    bool MatchAcceptsContext = false);
+    bool MatchAcceptsContext = false,
+    bool TreatNullSourceAsEmpty = false);
 
 // KeyNullable: the destination key type can hold null, which Dictionary<TKey,_> rejects as a key.
 internal sealed record CollectionKeyPart(

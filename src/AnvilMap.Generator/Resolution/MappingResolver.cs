@@ -393,7 +393,7 @@ internal static partial class MappingResolver
                 UpdateNestedInPlace: updateNestedInPlace,
                 PassContext: passContext,
                 ConditionAcceptsContext: condition.AcceptsContext,
-                SkipNullSourcePaths: ResolveSkipNullSourcePaths(declaration, destinationProperty, sourcePath ?? new[] { sourceProperty }, propertyDefault, report),
+                SkipNullSourcePaths: collectionKey is { TreatNullSourceAsEmpty: true } ? null : ResolveSkipNullSourcePaths(declaration, destinationProperty, sourcePath ?? new[] { sourceProperty }, propertyDefault, report),
                 InlinedConditionProjectionTemplate: TryInlineConditionForProjection(compilation, condition, destinationProperty, source, destination, report),
                 NullGuardedSourcePaths: NullGuardedPrefixes(sourcePath),
                 EnumToStringProjection: resolution.EnumConversion == EnumConversionKind.ToString ? EnumToStringProjectionTemplate(sourceProperty.Type) : null,

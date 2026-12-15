@@ -540,8 +540,13 @@ Existing destination items whose key has no matching source item are removed. Se
 delete). Whether EF Core then deletes a removed child depends on your relationship configuration.
 
 Other details:
-- A `null` source collection leaves the destination collection untouched. A `null` destination
-  collection is replaced with a newly mapped one.
+- A `null` source collection leaves the destination collection untouched by default. Set
+  `OnNullSource = NullSourceBehavior.TreatAsEmpty` to treat it as an empty collection instead:
+  every existing item is then unmatched, so it's removed one by one (or kept, with
+  `OnUnmatched = UnmatchedItemBehavior.Keep`), and the collection object itself stays in place.
+  This takes precedence over `SkipNullSourceValues` for that property.
+- A `null` destination collection is replaced with a newly mapped one (it stays `null` when the
+  source is `null` too).
 - With a key type that can be `null`, destination items with a `null` key are left alone and
   source items with a `null` key are always added.
 - Two destination items with the same key throw `InvalidOperationException`, rather than one of

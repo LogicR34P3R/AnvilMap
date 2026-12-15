@@ -8,13 +8,15 @@ internal sealed record ExplicitCollectionKeyMapping(
     IReadOnlyList<string> SourceElementKeys,
     IReadOnlyList<string> DestinationElementKeys,
     bool RemoveUnmatched,
-    string? MatchUsing = null)
+    string? MatchUsing = null,
+    bool TreatNullSourceAsEmpty = false)
 {
     public bool Equals(ExplicitCollectionKeyMapping? other) =>
         other is not null
         && DestinationProperty == other.DestinationProperty
         && RemoveUnmatched == other.RemoveUnmatched
         && MatchUsing == other.MatchUsing
+        && TreatNullSourceAsEmpty == other.TreatNullSourceAsEmpty
         && SourceElementKeys.SequenceEqual(other.SourceElementKeys)
         && DestinationElementKeys.SequenceEqual(other.DestinationElementKeys);
 
@@ -23,6 +25,7 @@ internal sealed record ExplicitCollectionKeyMapping(
             DestinationProperty,
             RemoveUnmatched,
             MatchUsing,
+            TreatNullSourceAsEmpty,
             HashCombine.CombineSequence(SourceElementKeys),
             HashCombine.CombineSequence(DestinationElementKeys));
 }
