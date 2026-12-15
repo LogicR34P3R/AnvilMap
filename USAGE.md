@@ -180,7 +180,7 @@ public sealed class ListQueryHandler<TEntity, TViewModel>(AppDbContext db, IMapp
 `ProjectedTo<TDestination>()` looks up the generated projection by the query's element type
 (`IQueryable.ElementType`) and `TDestination`, then applies it with `Select`. The expression is
 identical to the one `ProjectTo{Dest}()` uses, so the SQL is the same. The lookup is a dictionary
-built at startup from the generated projections, with no reflection or runtime code generation,
+built from the generated projections the first time it's used, with no reflection or runtime code generation,
 so it's AOT-safe. It covers this project's mappings and those of every project it references.
 
 - The element type has to be the mapping's source type exactly. A query over a derived type finds
@@ -1561,8 +1561,10 @@ already covers every mapped property (a positional record, say), the projection 
 plain `Expression.New(ctor, args)` and there's nothing to warn about.
 
 For the destinations where it does come up (plain mutable classes, the usual case), the generator
-handles it for you: each projection field gets assigned inside an explicit static constructor
-tagged with `[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(Dest))]` —
+handles it for you: the projections are built in generated groups of up to 50, each in a nested
+class whose static constructor is tagged with
+`[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(Dest))]` for that
+group's destinations —
 telling the trimmer directly to keep those properties instead of hoping nothing else strips
 them — plus `[UnconditionalSuppressMessage("Trimming", "IL2026", ...)]` to clear the now-safe
 warning. If nothing in your mapping actually needs this, neither attribute shows up.

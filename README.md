@@ -265,6 +265,7 @@ reasoning and measured numbers.
 - `tests/AnvilMap.SqlServerProjectionTests` — the same projections against a real SQL Server: each one's results must match the in-memory mapper, and its SQL must match a reviewed snapshot in `Snapshots/`. Starts SQL Server in Docker (Testcontainers), or uses an existing server from `ANVILMAP_SQLSERVER_CONNECTION`; skipped when neither is available. After an intended SQL change, rerun with `ANVILMAP_UPDATE_SNAPSHOTS=1` and review the diff.
 - `benchmarks/AnvilMap.Benchmarks` — BenchmarkDotNet throughput/startup/SQL-projection comparison against AutoMapper.
 - `benchmarks/AnvilMap.Benchmarks.ParityTests` — correctness (and SQL-translation) checks that must pass before the benchmark numbers above mean anything.
+- `benchmarks/AnvilMap.Benchmarks.Generator` — generator run time, compile time of the generated code, and first-call startup cost, on synthetic projects of 90 to 990 mappings (`dotnet run -c Release --project benchmarks/AnvilMap.Benchmarks.Generator`).
 
 ## Try it
 
