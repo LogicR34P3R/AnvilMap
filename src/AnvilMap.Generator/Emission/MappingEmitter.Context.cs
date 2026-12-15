@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace AnvilMap.Generator;
 
@@ -28,7 +29,7 @@ internal static partial class MappingEmitter
 
                     if (mapping.Includes is { Count: > 0 } includes)
                     {
-                        foreach (var include in includes)
+                        foreach (var include in includes.Where(i => i.Predicate is null))
                         {
                             writer.WriteLine($"[(typeof({include.DerivedSource.FullyQualifiedName}), typeof({destination}))] = (s, c) => (({source})s).{mapping.MethodName}({context}),");
                         }

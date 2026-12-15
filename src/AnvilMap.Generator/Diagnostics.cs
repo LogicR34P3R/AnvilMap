@@ -398,11 +398,19 @@ internal static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    public static readonly DiagnosticDescriptor FactoryProjectionNotGenerated = new(
+    public static readonly DiagnosticDescriptor ProjectionNotGenerated = new(
         id: "AM050",
-        title: "SQL projection not generated for a [MapFactory] mapping",
+        title: "SQL projection not generated",
         messageFormat: "No SQL projection was generated for '{0}' -> '{1}': {2}. The in-memory mapping is unaffected.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MapIncludeWhenInvalid = new(
+        id: "AM051",
+        title: "[MapIncludeWhen] can't be used",
+        messageFormat: "The [MapIncludeWhen] naming '{0}' on '{1}' -> '{2}' was skipped: {3}",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 }

@@ -181,7 +181,7 @@ public static class Scenario
 }
 ");
 
-        Assert.Contains("ItemToExternalItemProjection = source => new ExternalItem((source).Name, (source).Size == 0 ? null : (source).Size) { Code = \"c\", Label = source.Label, Note = source.Note };", result.GeneratedSource.Replace("global::Sample.", ""));
+        Assert.Contains("ItemToExternalItemProjection = source => new ExternalItem((source).Name, (source).Size == 0 ? null : (source).Size) { Code = \"c\", Label = source.Label, Note = source.Note };", result.GeneratedSource!.Replace("global::Sample.", ""));
         Assert.Equal("a/2/c/l/n", Invoke(result, "Mapped"));
         Assert.Equal(Invoke(result, "Mapped"), Invoke(result, "Projected"));
     }

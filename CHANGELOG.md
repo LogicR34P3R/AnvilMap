@@ -26,6 +26,11 @@ All notable changes to this project are documented here. Format based on
   items are recognized by a default key or an `IsNew` method.
 - `[MapCollectionKey(..., Rebuild = true)]` rebuilds the collection in source order, and
   `ParentProperty` / `OrderProperty` set each item's owner and 0-based position.
+- `[MapIncludeWhen(typeof(Base), typeof(Derived), nameof(Predicate))]`: choose the derived
+  destination by a static `bool` predicate over the source (such as its kind property) instead of
+  the source's runtime type. Works with the two-argument update overload, `OnTypeMismatch`,
+  `InheritConfiguration` and IMapper, and with `InlineInProjection = true` in `ProjectTo{Dest}()`.
+  New diagnostic AM051 for an unusable declaration.
 
 ### Changed
 

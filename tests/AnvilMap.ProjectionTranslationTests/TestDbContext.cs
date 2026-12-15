@@ -9,6 +9,7 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbC
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<Garage> Garages => Set<Garage>();
     public DbSet<Article> Articles => Set<Article>();
+    public DbSet<Step> Steps => Set<Step>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -1216,6 +1216,43 @@ public class Dog : Animal { }
   as well, `Puppy → PuppyDto` gets both `Dog`'s and `Animal`'s configuration, the nearer one
   winning per property.
 
+### Choosing the destination by a value (`[MapIncludeWhen]`)
+
+`[MapInclude]` switches on the source's runtime type. When one source type maps to different
+destination types depending on one of its values, such as a kind or discriminator property, name a
+static `bool` predicate per derived destination instead:
+
+```csharp
+[MapTo(typeof(Node))]
+[MapIncludeWhen(typeof(Node), typeof(MenuNode), nameof(IsMenu))]
+[MapIncludeWhen(typeof(Node), typeof(TransferNode), nameof(IsTransfer))]
+[MapTo(typeof(MenuNode))]
+[MapTo(typeof(TransferNode))]
+public sealed class NodeModel
+{
+    public NodeKind Kind { get; set; }
+    // ...
+
+    public static bool IsMenu(NodeModel model) => model.Kind == NodeKind.Menu;
+    public static bool IsTransfer(NodeModel model) => model.Kind == NodeKind.Transfer;
+}
+```
+
+`model.ToNode()` returns a `MenuNode`, a `TransferNode`, or (no predicate matching) a plain `Node`;
+with an abstract destination, a source no predicate matches throws `InvalidOperationException`.
+
+- Each derived destination needs its own mapping from the same source type (the extra `[MapTo]`s
+  above), and must derive from the base destination.
+- The predicate is `bool Method(TSource)`, or `bool Method(TSource, TContext)` on a mapping with a
+  context, declared on the type carrying the attribute.
+- Predicates are tried in declaration order, before any `[MapInclude]` type test on the same
+  mapping.
+- The two-argument overload updates the existing instance through the matching derived mapping and
+  follows `OnTypeMismatch`, as described above. `InheritConfiguration` works as with `[MapInclude]`.
+- `ProjectTo{Dest}()` needs every predicate inlined: set `InlineInProjection = true` on each
+  `[MapIncludeWhen]` whose predicate is a single expression over the source. Without it, the
+  mapping has no SQL projection (`AM050`).
+
 ## Init-only and record destinations
 
 A destination with `init`-only properties (including non-positional `record` types) is built via
@@ -1447,7 +1484,8 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM047 | Warning | No SQL projection was generated because a `required` destination property can't be set in one (for one of the reasons `AM005`, `AM022`, `AM023`, `AM034`, `AM040` describe, or because its own mapping has no projection). A projection without it wouldn't compile (`CS9035`); the in-memory mapping still sets it. Give the property a projectable value (e.g. `[MapUsing]` with `ProjectUsing`), or remove `required`. |
 | AM048 | Info | A nested or collection property is left out of the SQL projection because its own mapping has no projection (`AM047` or `AM050`). The in-memory mapper still maps it. |
 | AM049 | Error | A `[MapFactory]` method can't be used: no static method with the expected signature, or it's private or protected. The factory is ignored and the mapping falls back to the destination's constructor. |
-| AM050 | Info | A `[MapFactory]` mapping has no SQL projection, because the factory isn't inlined (`InlineInProjection` or `ProjectUsing`), takes the context, or isn't a single `new T(...)` expression. |
+| AM050 | Info | A mapping has no SQL projection: its `[MapFactory]` isn't inlined (`InlineInProjection` or `ProjectUsing`), takes the context, or isn't a single `new T(...)` expression; a `[MapIncludeWhen]` predicate isn't inlined (`InlineInProjection`) or takes the context; or a derived mapping it includes has no projection. |
+| AM051 | Error | A `[MapIncludeWhen]` can't be used: the derived destination doesn't derive from the mapping's destination, there's no mapping from the source to it, or there's no accessible static `bool` predicate with the expected signature. The include is skipped. |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.

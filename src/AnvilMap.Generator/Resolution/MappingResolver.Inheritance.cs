@@ -113,13 +113,15 @@ internal static partial class MappingResolver
     private static IEnumerable<MappingDeclaration> FindInheritedBases(MappingGraph graph, MappingDeclaration declaration)
         => graph.GetMappings()
             .Where(candidate =>
-                DerivesFrom(declaration.SourceSymbol, candidate.SourceSymbol) &&
                 DerivesFrom(declaration.DestinationSymbol, candidate.DestinationSymbol) &&
                 candidate.ExplicitIncludes is { Count: > 0 } includes &&
                 includes.Any(include =>
                     include.InheritConfiguration &&
                     include.DerivedSourceType == declaration.Source &&
-                    include.DerivedDestinationType == declaration.Destination))
+                    include.DerivedDestinationType == declaration.Destination &&
+                    (include.Predicate is null
+                        ? DerivesFrom(declaration.SourceSymbol, candidate.SourceSymbol)
+                        : SymbolEqualityComparer.Default.Equals(declaration.SourceSymbol, candidate.SourceSymbol))))
             .OrderByDescending(candidate => InheritanceDepth(candidate.SourceSymbol))
             .ToList();
 }

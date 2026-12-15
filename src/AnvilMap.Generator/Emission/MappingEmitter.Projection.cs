@@ -28,7 +28,9 @@ internal static partial class MappingEmitter
             report?.Invoke(new ProjectionGap(
                 mapping,
                 null,
-                mapping.Factory is { ProjectionTemplate: null } ? Diagnostics.FactoryProjectionNotGenerated : Diagnostics.RequiredPropertyNotProjectable,
+                mapping.Factory is not { ProjectionTemplate: null } && unprojectableReason.StartsWith("required property ", System.StringComparison.Ordinal)
+                    ? Diagnostics.RequiredPropertyNotProjectable
+                    : Diagnostics.ProjectionNotGenerated,
                 new object[] { mapping.Source.DisplayName, mapping.Destination.DisplayName, unprojectableReason },
                 unprojectableReason));
             return;
@@ -371,9 +373,17 @@ internal static partial class MappingEmitter
         foreach (var include in includes)
         {
             var derivedSource = include.DerivedSource.FullyQualifiedName;
+            var predicateTemplate = include.Predicate?.ProjectionTemplate;
 
+            if (include.Predicate is not null && predicateTemplate is null)
+            {
+                visiting.Remove(pairKey);
+                return null;
+            }
+
+            var armSource = predicateTemplate is null ? $"(({derivedSource}){sourceExpr})" : sourceExpr;
             var armBody = byPair.TryGetValue((derivedSource, include.DerivedDestination.FullyQualifiedName), out var derivedMapping)
-                ? BuildProjectionInitializer(derivedMapping, byPair, unprojectable, $"(({derivedSource}){sourceExpr})", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report)
+                ? BuildProjectionInitializer(derivedMapping, byPair, unprojectable, armSource, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report)
                 : null;
 
             if (armBody is null)
@@ -382,7 +392,11 @@ internal static partial class MappingEmitter
                 return null;
             }
 
-            arms.Add(($"{sourceExpr} is {derivedSource}", $"({mapping.Destination.FullyQualifiedName})({armBody})"));
+            var test = predicateTemplate is null
+                ? $"{sourceExpr} is {derivedSource}"
+                : $"({predicateTemplate.Replace(MappingResolver.InlineConverterSourcePlaceholder, $"({sourceExpr})")})";
+
+            arms.Add((test, $"({mapping.Destination.FullyQualifiedName})({armBody})"));
         }
 
         visiting.Remove(pairKey);
@@ -612,6 +626,11 @@ internal static partial class MappingEmitter
 
         foreach (var include in mapping.Includes ?? System.Array.Empty<PolymorphicIncludeModel>())
         {
+            if (include.Predicate is { ProjectionTemplate: null } predicate)
+            {
+                return predicate.ProjectionFailureReason;
+            }
+
             if (unprojectable.ContainsKey((include.DerivedSource.FullyQualifiedName, include.DerivedDestination.FullyQualifiedName)))
             {
                 return $"its [MapInclude] mapping '{include.DerivedSource.DisplayName}' -> '{include.DerivedDestination.DisplayName}' has no SQL projection";

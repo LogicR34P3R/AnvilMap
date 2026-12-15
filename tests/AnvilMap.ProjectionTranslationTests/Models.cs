@@ -138,3 +138,44 @@ public class ArticleDto
     public string? Body { get; set; }
     public string Summary { get; set; } = "";
 }
+
+public enum StepKind
+{
+    Plain,
+    Menu,
+    Transfer,
+}
+
+[MapTo(typeof(StepDto))]
+[MapIncludeWhen(typeof(StepDto), typeof(MenuStepDto), nameof(IsMenu), InlineInProjection = true)]
+[MapIncludeWhen(typeof(StepDto), typeof(TransferStepDto), nameof(IsTransfer), InlineInProjection = true)]
+[MapTo(typeof(MenuStepDto))]
+[MapTo(typeof(TransferStepDto))]
+public class Step
+{
+    public int Id { get; set; }
+    public StepKind Kind { get; set; }
+    public string Name { get; set; } = "";
+    public string Prompt { get; set; } = "";
+    public string Target { get; set; } = "";
+
+    public static bool IsMenu(Step step) => step.Kind == StepKind.Menu;
+
+    public static bool IsTransfer(Step step) => step.Kind == StepKind.Transfer && step.Target != "";
+}
+
+public class StepDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+}
+
+public sealed class MenuStepDto : StepDto
+{
+    public string Prompt { get; set; } = "";
+}
+
+public sealed class TransferStepDto : StepDto
+{
+    public string Target { get; set; } = "";
+}

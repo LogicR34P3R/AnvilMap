@@ -78,6 +78,10 @@ internal static class MappingDiscovery
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIncludeAttribute)
             .ToArray();
 
+        var mapIncludeWhenAttributes = declaringSymbol.GetAttributes()
+            .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIncludeWhenAttribute)
+            .ToArray();
+
         var result = ImmutableArray.CreateBuilder<MappingDeclaration>();
 
         // Each [MapTo]/[MapFrom] names its own other-side type, so per-property attributes
@@ -100,7 +104,9 @@ internal static class MappingDiscovery
             var explicitConverters = ExtractMatching(mapUsingAttributes, otherSide, TryCreateConverterMapping);
             var explicitDefaults = ExtractMatching(mapDefaultAttributes, otherSide, TryCreateDefaultMapping);
             var explicitFactory = ExtractMatching(mapFactoryAttributes, otherSide, TryCreateFactoryMapping, 2).FirstOrDefault();
-            var explicitIncludes = ExtractMatching(mapIncludeAttributes, otherSide, TryCreateIncludeMapping);
+            var explicitIncludes = ExtractMatching(mapIncludeWhenAttributes, otherSide, a => TryCreateIncludeWhenMapping(a, sourceSymbol))
+                .Concat(ExtractMatching(mapIncludeAttributes, otherSide, TryCreateIncludeMapping))
+                .ToList();
             var explicitCollectionKeys = ExtractMatching(mapCollectionKeyAttributes, otherSide, TryCreateCollectionKeyMapping, 2, 4);
             var explicitIgnores = ExtractMatching(mapIgnorePropertyAttributes, otherSide, a => a.ConstructorArguments[1].Value as string, 2);
 
@@ -363,6 +369,25 @@ internal static class MappingDiscovery
         }
 
         return argument.Value is string key && !string.IsNullOrWhiteSpace(key) ? new[] { key } : null;
+    }
+
+    private static ExplicitIncludeMapping? TryCreateIncludeWhenMapping(AttributeData attribute, INamedTypeSymbol source)
+    {
+        if (attribute.ConstructorArguments[1].Value is not INamedTypeSymbol derivedDestination ||
+            attribute.ConstructorArguments[2].Value is not string predicate ||
+            string.IsNullOrWhiteSpace(predicate))
+        {
+            return null;
+        }
+
+        return new ExplicitIncludeMapping(
+            TypeModel.From(source),
+            TypeModel.From(derivedDestination),
+            source,
+            derivedDestination,
+            attribute.NamedArguments.FirstOrDefault(x => x.Key == "InheritConfiguration").Value.Value as bool? ?? false,
+            predicate,
+            attribute.NamedArguments.FirstOrDefault(x => x.Key == "InlineInProjection").Value.Value as bool? ?? false);
     }
 
     private static ExplicitIncludeMapping? TryCreateIncludeMapping(AttributeData attribute)

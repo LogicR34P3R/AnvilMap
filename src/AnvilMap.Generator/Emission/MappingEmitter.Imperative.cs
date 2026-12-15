@@ -299,7 +299,7 @@ internal static partial class MappingEmitter
 
         var baseMethodName = $"{methodName}Base";
         var baseContext = mapping.Context is null ? "" : "context";
-        var noInclude = $"throw new global::System.InvalidOperationException(\"No [MapInclude] on the mapping from '{EscapeString(mapping.Source.DisplayName)}' to '{EscapeString(mapping.Destination.DisplayName)}' covers '\" + source.GetType() + \"'.\")";
+        var noInclude = $"throw new global::System.InvalidOperationException(\"No {(includes.Any(i => i.Predicate is not null) ? "[MapInclude] or [MapIncludeWhen]" : "[MapInclude]")} on the mapping from '{EscapeString(mapping.Source.DisplayName)}' to '{EscapeString(mapping.Destination.DisplayName)}' covers '\" + source.GetType() + \"'.\")";
 
         writer.Summary(oneArgSummary);
         writer.WriteLine($"public static {destination} {methodName}(this {source} source{ContextParameter(mapping)})");
@@ -310,7 +310,9 @@ internal static partial class MappingEmitter
             {
                 foreach (var include in includes)
                 {
-                    writer.WriteLine($"{include.DerivedSource.FullyQualifiedName} d => d.{include.MethodName}({(include.PassContext ? "context" : "")}),");
+                    writer.WriteLine(include.Predicate is { } predicate
+                        ? $"_ when {predicate.Call("source")} => source.{include.MethodName}({(include.PassContext ? "context" : "")}),"
+                        : $"{include.DerivedSource.FullyQualifiedName} d => d.{include.MethodName}({(include.PassContext ? "context" : "")}),");
                 }
 
                 writer.WriteLine(mapping.DestinationIsAbstract
@@ -363,7 +365,9 @@ internal static partial class MappingEmitter
                     var exactType = include.DerivedIsPolymorphic ? "" : $" && destination.GetType() == typeof({derivedDestination})";
                     var context = include.PassContext ? ", context" : "";
 
-                    writer.WriteLine($"case {derivedSource} source{i}:");
+                    writer.WriteLine(include.Predicate is { } predicate
+                        ? $"case var source{i} when {predicate.Call($"source{i}")}:"
+                        : $"case {derivedSource} source{i}:");
                     using (writer.Indent())
                     {
                         writer.WriteLine($"if (destination is {derivedDestination} destination{i}{exactType})");
