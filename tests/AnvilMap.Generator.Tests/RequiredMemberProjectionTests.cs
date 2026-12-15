@@ -11,22 +11,22 @@ using AnvilMap;
 
 namespace Sample;
 
-public sealed class Ctx { public string Prefix { get; set; } = ""step:""; }
+public sealed class Ctx { public string Prefix { get; set; } = ""value:""; }
 
-[MapTo(typeof(FlowView), Context = typeof(Ctx))]
-[MapUsing(typeof(FlowView), nameof(FlowView.Steps), nameof(ToSteps))]
-public sealed class Flow
+[MapTo(typeof(BatchView), Context = typeof(Ctx))]
+[MapUsing(typeof(BatchView), nameof(BatchView.Values), nameof(ToValues))]
+public sealed class Batch
 {
     public int Id { get; set; }
-    public List<int> Steps { get; set; } = new();
+    public List<int> Values { get; set; } = new();
 
-    public static List<string> ToSteps(Flow source, Ctx context) => source.Steps.Select(s => context.Prefix + s).ToList();
+    public static List<string> ToValues(Batch source, Ctx context) => source.Values.Select(s => context.Prefix + s).ToList();
 }
 
-public sealed class FlowView
+public sealed class BatchView
 {
     public int Id { get; set; }
-    public required List<string> Steps { get; set; }
+    public required List<string> Values { get; set; }
 }
 ";
 
@@ -46,30 +46,30 @@ public sealed class FlowView
         var result = GeneratorTestHelper.Run(Model + @"
 public static class Scenario
 {
-    public static string Mapped() => string.Join("","", new Flow { Steps = { 1, 2 } }.ToFlowView(new Ctx()).Steps);
+    public static string Mapped() => string.Join("","", new Batch { Values = { 1, 2 } }.ToBatchView(new Ctx()).Values);
 }
 ");
 
         AssertCompiles(result);
         var warning = Assert.Single(result.GeneratorDiagnostics, d => d.Id == "AM047");
         Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
-        Assert.Contains("required property 'Steps' can't be set in a projection, because its [MapUsing] converter takes the mapping context", warning.GetMessage());
-        Assert.DoesNotContain("ProjectToFlowView", result.GeneratedSource);
-        Assert.Equal("step:1,step:2", Invoke(result, "Mapped"));
+        Assert.Contains("required property 'Values' can't be set in a projection, because its [MapUsing] converter takes the mapping context", warning.GetMessage());
+        Assert.DoesNotContain("ProjectToBatchView", result.GeneratedSource);
+        Assert.Equal("value:1,value:2", Invoke(result, "Mapped"));
     }
 
     [Fact]
     public void RequiredPropertyWithProjectUsing_IsProjected()
     {
         var result = GeneratorTestHelper.Run(Model.Replace(
-            "[MapUsing(typeof(FlowView), nameof(FlowView.Steps), nameof(ToSteps))]",
-            "[MapUsing(typeof(FlowView), nameof(FlowView.Steps), nameof(ToSteps), ProjectUsing = nameof(ToStepsSql))]")
+            "[MapUsing(typeof(BatchView), nameof(BatchView.Values), nameof(ToValues))]",
+            "[MapUsing(typeof(BatchView), nameof(BatchView.Values), nameof(ToValues), ProjectUsing = nameof(ToValuesSql))]")
             .Replace(
-                "    public static List<string> ToSteps(",
-                "    public static List<string> ToStepsSql(Flow source) => source.Steps.Select(s => \"sql:\" + s).ToList();\n    public static List<string> ToSteps(") + @"
+                "    public static List<string> ToValues(",
+                "    public static List<string> ToValuesSql(Batch source) => source.Values.Select(s => \"sql:\" + s).ToList();\n    public static List<string> ToValues(") + @"
 public static class Scenario
 {
-    public static string Projected() => string.Join("","", new[] { new Flow { Steps = { 1 } } }.AsQueryable().ProjectToFlowView().Single().Steps);
+    public static string Projected() => string.Join("","", new[] { new Batch { Values = { 1 } } }.AsQueryable().ProjectToBatchView().Single().Values);
 }
 ");
 
@@ -86,28 +86,28 @@ public static class Scenario
 public sealed class Project
 {
     public string Name { get; set; } = """";
-    public Flow? Flow { get; set; }
+    public Batch? Batch { get; set; }
 }
 
 public sealed class ProjectView
 {
     public string Name { get; set; } = """";
-    public FlowView? Flow { get; set; }
+    public BatchView? Batch { get; set; }
 }
 
 public static class Scenario
 {
     public static string Projected()
     {
-        var view = new[] { new Project { Name = ""p"", Flow = new Flow() } }.AsQueryable().ProjectToProjectView().Single();
-        return view.Name + ""/"" + (view.Flow is null ? ""null"" : ""set"");
+        var view = new[] { new Project { Name = ""p"", Batch = new Batch() } }.AsQueryable().ProjectToProjectView().Single();
+        return view.Name + ""/"" + (view.Batch is null ? ""null"" : ""set"");
     }
 }
 ");
 
         AssertCompiles(result);
         var info = Assert.Single(result.GeneratorDiagnostics, d => d.Id == "AM048");
-        Assert.Contains("Property 'Flow' on 'Sample.Project' -> 'Sample.ProjectView'", info.GetMessage());
+        Assert.Contains("Property 'Batch' on 'Sample.Project' -> 'Sample.ProjectView'", info.GetMessage());
         Assert.DoesNotContain(result.GeneratorDiagnostics, d => d.Id == "AM002");
         Assert.Equal("p/null", Invoke(result, "Projected"));
     }
@@ -119,17 +119,17 @@ public static class Scenario
 [MapTo(typeof(ProjectView), Context = typeof(Ctx))]
 public sealed class Project
 {
-    public List<Flow> Flows { get; set; } = new();
+    public List<Batch> Batches { get; set; } = new();
 }
 
 public sealed class ProjectView
 {
-    public required List<FlowView> Flows { get; set; }
+    public required List<BatchView> Batches { get; set; }
 }
 ");
 
         AssertCompiles(result);
-        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM047" && d.GetMessage().Contains("'Sample.Project' -> 'Sample.ProjectView'") && d.GetMessage().Contains("required property 'Flows'"));
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM047" && d.GetMessage().Contains("'Sample.Project' -> 'Sample.ProjectView'") && d.GetMessage().Contains("required property 'Batches'"));
         Assert.DoesNotContain("ProjectToProjectView", result.GeneratedSource);
     }
 
@@ -137,12 +137,12 @@ public sealed class ProjectView
     public void StrictProjection_ReportsAM046()
     {
         var result = GeneratorTestHelper.Run(Model.Replace(
-            "[MapTo(typeof(FlowView), Context = typeof(Ctx))]",
-            "[MapTo(typeof(FlowView), Context = typeof(Ctx), StrictProjection = true)]"));
+            "[MapTo(typeof(BatchView), Context = typeof(Ctx))]",
+            "[MapTo(typeof(BatchView), Context = typeof(Ctx), StrictProjection = true)]"));
 
         var error = Assert.Single(result.GeneratorDiagnostics, d => d.Id == "AM046");
         Assert.Equal(DiagnosticSeverity.Error, error.Severity);
-        Assert.Contains("required property 'Steps'", error.GetMessage());
+        Assert.Contains("required property 'Values'", error.GetMessage());
         Assert.DoesNotContain(result.GeneratorDiagnostics, d => d.Id == "AM047");
     }
 

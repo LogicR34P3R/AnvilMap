@@ -165,7 +165,7 @@ projects can still target older frameworks.
   empty properties, and LINQ-to-objects threw `NullReferenceException`. Found by the new SQL
   Server test suite.
 - Projection fields no longer collide when two mappings share source and destination type names
-  across namespaces (e.g. `GenerateReverse` between `Domain.Step` and `Data.Step`). Those fields
+  across namespaces (e.g. `GenerateReverse` between `Domain.Entry` and `Data.Entry`). Those fields
   now get namespace-qualified names; all others keep their existing names.
 
 ## [2.0.1] - 2026-12-13

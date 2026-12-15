@@ -579,9 +579,9 @@ matches when every source key equals the destination key at the same position:
 
 ```csharp
 [MapTo(typeof(Board))]
-[MapCollectionKey(typeof(Board), nameof(Board.Steps),
-    new[] { nameof(StepDto.TenantId), nameof(StepDto.Code) },
-    new[] { nameof(Step.TenantId), nameof(Step.Code) })]
+[MapCollectionKey(typeof(Board), nameof(Board.Entries),
+    new[] { nameof(EntryDto.TenantId), nameof(EntryDto.Code) },
+    new[] { nameof(Entry.TenantId), nameof(Entry.Code) })]
 public sealed class BoardDto { /* ... */ }
 ```
 
@@ -598,12 +598,12 @@ When "the same item" isn't plain equality, name a `static bool` method instead o
 
 ```csharp
 [MapTo(typeof(Board))]
-[MapCollectionKey(typeof(Board), nameof(Board.Steps), MatchUsing = nameof(IsSameStep))]
+[MapCollectionKey(typeof(Board), nameof(Board.Entries), MatchUsing = nameof(IsSameEntry))]
 public sealed class BoardDto
 {
-    public List<StepDto> Steps { get; set; } = new();
+    public List<EntryDto> Entries { get; set; } = new();
 
-    internal static bool IsSameStep(StepDto source, Step existing)
+    internal static bool IsSameEntry(EntryDto source, Entry existing)
         => string.Equals(source.Code, existing.Code, StringComparison.OrdinalIgnoreCase);
 }
 ```
@@ -1007,17 +1007,17 @@ independent configuration.
 
 The mapping method is named `To{Dest}` after the destination's type name, and C# tells the
 overloads apart by their source type. When one source maps to two destinations that share a name
-in different namespaces, both would be `ToStep()` on the same source, which won't compile. The
+in different namespaces, both would be `ToEntry()` on the same source, which won't compile. The
 generator reports this as `AM042` and skips the second mapping. Name one of them with `MethodName`:
 
 ```csharp
-[MapTo(typeof(Domain.Step))]                            // step.ToStep()
-[MapTo(typeof(Data.Step), MethodName = "ToDataStep")]   // step.ToDataStep()
-public sealed class Step { /* ... */ }
+[MapTo(typeof(Domain.Entry))]                             // entry.ToEntry()
+[MapTo(typeof(Data.Entry), MethodName = "ToDataEntry")]   // entry.ToDataEntry()
+public sealed class Entry { /* ... */ }
 ```
 
-The two-argument overload uses the same name (`step.ToDataStep(existing)`), and the SQL
-projection is named `Project{MethodName}` (`query.ProjectToDataStep()`). Nested and collection
+The two-argument overload uses the same name (`entry.ToDataEntry(existing)`), and the SQL
+projection is named `Project{MethodName}` (`query.ProjectToDataEntry()`). Nested and collection
 properties, `[MapInclude]`, the dispatcher, interceptors, and referencing projects all call the
 custom name. `ReverseMethodName` names the method `GenerateReverse` adds. `MethodName` and
 `ReverseMethodName` work the same way on `[MapFrom]` and `[MapBetween]`. A name that isn't a valid
@@ -1223,22 +1223,22 @@ destination types depending on one of its values, such as a kind or discriminato
 static `bool` predicate per derived destination instead:
 
 ```csharp
-[MapTo(typeof(Node))]
-[MapIncludeWhen(typeof(Node), typeof(MenuNode), nameof(IsMenu))]
-[MapIncludeWhen(typeof(Node), typeof(TransferNode), nameof(IsTransfer))]
-[MapTo(typeof(MenuNode))]
-[MapTo(typeof(TransferNode))]
-public sealed class NodeModel
+[MapTo(typeof(Item))]
+[MapIncludeWhen(typeof(Item), typeof(NoteItem), nameof(IsNote))]
+[MapIncludeWhen(typeof(Item), typeof(LinkItem), nameof(IsLink))]
+[MapTo(typeof(NoteItem))]
+[MapTo(typeof(LinkItem))]
+public sealed class ItemModel
 {
-    public NodeKind Kind { get; set; }
+    public ItemKind Kind { get; set; }
     // ...
 
-    public static bool IsMenu(NodeModel model) => model.Kind == NodeKind.Menu;
-    public static bool IsTransfer(NodeModel model) => model.Kind == NodeKind.Transfer;
+    public static bool IsNote(ItemModel model) => model.Kind == ItemKind.Note;
+    public static bool IsLink(ItemModel model) => model.Kind == ItemKind.Link;
 }
 ```
 
-`model.ToNode()` returns a `MenuNode`, a `TransferNode`, or (no predicate matching) a plain `Node`;
+`model.ToItem()` returns a `NoteItem`, a `LinkItem`, or (no predicate matching) a plain `Item`;
 with an abstract destination, a source no predicate matches throws `InvalidOperationException`.
 
 - Each derived destination needs its own mapping from the same source type (the extra `[MapTo]`s
@@ -1476,7 +1476,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM039 | Warning | A `[MapIgnoreProperty]` names a property the destination doesn't have. |
 | AM040 | Info | A nested or element property uses a mapping from a referenced project that has no SQL projection of its own (e.g. `AM002` there), so it was left out of this projection too. The imperative mapper still maps it. |
 | AM041 | Error | A `MethodName` or `ReverseMethodName` isn't a valid C# identifier. The default `To{Dest}` name is used instead. |
-| AM042 | Error | Two mappings from the same source type would generate the same method name, e.g. two destinations named `Step` in different namespaces. The second one is skipped; set `MethodName` on one of them. |
+| AM042 | Error | Two mappings from the same source type would generate the same method name, e.g. two destinations named `Entry` in different namespaces. The second one is skipped; set `MethodName` on one of them. |
 | AM043 | Warning | `ReverseMethodName` is set without `GenerateReverse`, so it has no effect. |
 | AM044 | Error | A `[MapInclude]`'s derived mapping wasn't generated itself (e.g. `AM006`), so the include was dropped. |
 | AM045 | Error | A property is left out of the SQL projection of a mapping with `StrictProjection` (or `AnvilMapStrictProjection`) set, for one of the reasons `AM005`, `AM022`, `AM023`, `AM034`, `AM040` and `AM048` describe. Reported instead of that diagnostic, once per property, at the strict mapping's attribute. See "Strict projections". |

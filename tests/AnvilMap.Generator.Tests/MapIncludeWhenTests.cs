@@ -12,71 +12,71 @@ using AnvilMap;
 
 namespace Sample;
 
-public enum NodeKind { Plain, Menu, Transfer }
+public enum ItemKind { Plain, Note, Link }
 
-[MapTo(typeof(Node)/*MISMATCH*/)]
-[MapIncludeWhen(typeof(Node), typeof(MenuNode), nameof(IsMenu)/*MENU*/)]
-[MapIncludeWhen(typeof(Node), typeof(TransferNode), nameof(IsTransfer)/*TRANSFER*/)]
-[MapTo(typeof(MenuNode))]
-[MapTo(typeof(TransferNode))]
-public sealed class NodeModel
+[MapTo(typeof(Item)/*MISMATCH*/)]
+[MapIncludeWhen(typeof(Item), typeof(NoteItem), nameof(IsNote)/*NOTE*/)]
+[MapIncludeWhen(typeof(Item), typeof(LinkItem), nameof(IsLink)/*LINK*/)]
+[MapTo(typeof(NoteItem))]
+[MapTo(typeof(LinkItem))]
+public sealed class ItemModel
 {
     public int Id { get; set; }
-    public NodeKind Kind { get; set; }
+    public ItemKind Kind { get; set; }
     public string Name { get; set; } = """";
-    public string Prompt { get; set; } = """";
-    public string Target { get; set; } = """";
+    public string Text { get; set; } = """";
+    public string Url { get; set; } = """";
 
-    public static bool IsMenu(NodeModel model) => model.Kind == NodeKind.Menu;
-    public static bool IsTransfer(NodeModel model) => model.Kind == NodeKind.Transfer;
+    public static bool IsNote(ItemModel model) => model.Kind == ItemKind.Note;
+    public static bool IsLink(ItemModel model) => model.Kind == ItemKind.Link;
 }
 
-public class Node
+public class Item
 {
     public int Id { get; set; }
     public string Name { get; set; } = """";
 }
 
-public sealed class MenuNode : Node { public string Prompt { get; set; } = """"; }
-public sealed class TransferNode : Node { public string Target { get; set; } = """"; }
+public sealed class NoteItem : Item { public string Text { get; set; } = """"; }
+public sealed class LinkItem : Item { public string Url { get; set; } = """"; }
 
 public static class Show
 {
-    public static string Node(Node node) => node switch
+    public static string Item(Item item) => item switch
     {
-        MenuNode m => $""Menu{m.Id}:{m.Name}:{m.Prompt}"",
-        TransferNode t => $""Transfer{t.Id}:{t.Name}:{t.Target}"",
-        _ => $""Node{node.Id}:{node.Name}"",
+        NoteItem m => $""Note{m.Id}:{m.Name}:{m.Text}"",
+        LinkItem t => $""Link{t.Id}:{t.Name}:{t.Url}"",
+        _ => $""Item{item.Id}:{item.Name}"",
     };
 }
 
 public static class Scenario
 {
-    private static readonly NodeModel[] Models =
+    private static readonly ItemModel[] Models =
     {
-        new() { Id = 1, Kind = NodeKind.Menu, Name = ""m"", Prompt = ""p"" },
-        new() { Id = 2, Kind = NodeKind.Transfer, Name = ""t"", Target = ""x"" },
-        new() { Id = 3, Kind = NodeKind.Plain, Name = ""n"" },
+        new() { Id = 1, Kind = ItemKind.Note, Name = ""m"", Text = ""p"" },
+        new() { Id = 2, Kind = ItemKind.Link, Name = ""t"", Url = ""x"" },
+        new() { Id = 3, Kind = ItemKind.Plain, Name = ""n"" },
     };
 
     public static string MapNew()
-        => string.Join("","", Models.Select(m => Show.Node(m.ToNode())));
+        => string.Join("","", Models.Select(m => Show.Item(m.ToItem())));
 
     public static string MapThroughIMapper()
-        => string.Join("","", Models.Select(m => Show.Node(new AnvilMap.AnvilMapService().Map<Node>((object)m))));
+        => string.Join("","", Models.Select(m => Show.Item(new AnvilMap.AnvilMapService().Map<Item>((object)m))));
 
     public static string UpdateMatching()
     {
-        var menu = new MenuNode { Id = 1, Prompt = ""old"" };
-        var updated = Models[0].ToNode(menu);
-        return ReferenceEquals(menu, updated) + "":"" + Show.Node(updated);
+        var note = new NoteItem { Id = 1, Text = ""old"" };
+        var updated = Models[0].ToItem(note);
+        return ReferenceEquals(note, updated) + "":"" + Show.Item(updated);
     }
 
     public static string UpdateMismatch()
     {
         try
         {
-            return Show.Node(Models[1].ToNode(new MenuNode { Id = 2 }));
+            return Show.Item(Models[1].ToItem(new NoteItem { Id = 2 }));
         }
         catch (InvalidOperationException)
         {
@@ -104,8 +104,8 @@ public static class Scenario
     {
         var result = RunClean(Model);
 
-        Assert.Equal("Menu1:m:p,Transfer2:t:x,Node3:n", Invoke(result, "MapNew"));
-        Assert.Equal("Menu1:m:p,Transfer2:t:x,Node3:n", Invoke(result, "MapThroughIMapper"));
+        Assert.Equal("Note1:m:p,Link2:t:x,Item3:n", Invoke(result, "MapNew"));
+        Assert.Equal("Note1:m:p,Link2:t:x,Item3:n", Invoke(result, "MapThroughIMapper"));
     }
 
     [Fact]
@@ -113,38 +113,38 @@ public static class Scenario
     {
         var result = RunClean(Model);
 
-        Assert.Equal("True:Menu1:m:p", Invoke(result, "UpdateMatching"));
+        Assert.Equal("True:Note1:m:p", Invoke(result, "UpdateMatching"));
         Assert.Equal("threw", Invoke(result, "UpdateMismatch"));
 
         var replacing = RunClean(Model.Replace("/*MISMATCH*/", ", OnTypeMismatch = TypeMismatchBehavior.Replace"));
-        Assert.Equal("Transfer2:t:x", Invoke(replacing, "UpdateMismatch"));
+        Assert.Equal("Link2:t:x", Invoke(replacing, "UpdateMismatch"));
     }
 
     [Fact]
     public void PredicatesComeBeforeTypeTests_InDeclarationOrder()
     {
         var result = RunClean(Model
-            .Replace("public static bool IsTransfer(NodeModel model) => model.Kind == NodeKind.Transfer;", "public static bool IsTransfer(NodeModel model) => model.Kind != NodeKind.Plain;") + @"
+            .Replace("public static bool IsLink(ItemModel model) => model.Kind == ItemKind.Link;", "public static bool IsLink(ItemModel model) => model.Kind != ItemKind.Plain;") + @"
 public static class OrderScenario
 {
-    public static string Run() => Show.Node(new NodeModel { Id = 1, Kind = NodeKind.Menu }.ToNode());
+    public static string Run() => Show.Item(new ItemModel { Id = 1, Kind = ItemKind.Note }.ToItem());
 }
 ");
 
-        Assert.Equal("Menu1::", Invoke(result, "Run", "Sample.OrderScenario"));
+        Assert.Equal("Note1::", Invoke(result, "Run", "Sample.OrderScenario"));
     }
 
     [Fact]
     public void AbstractDestination_WithNoMatchingPredicate_Throws()
     {
-        var result = RunClean(Model.Replace("public class Node", "public abstract class Node") + @"
+        var result = RunClean(Model.Replace("public class Item", "public abstract class Item") + @"
 public static class AbstractScenario
 {
     public static string Run()
     {
         try
         {
-            return Show.Node(new NodeModel { Kind = NodeKind.Plain }.ToNode());
+            return Show.Item(new ItemModel { Kind = ItemKind.Plain }.ToItem());
         }
         catch (InvalidOperationException ex)
         {
@@ -193,39 +193,39 @@ public static class Scenario
     public void Projection_InlinesThePredicates_WhenAsked()
     {
         var result = RunClean(Model
-            .Replace("/*MENU*/", ", InlineInProjection = true")
-            .Replace("/*TRANSFER*/", ", InlineInProjection = true") + @"
+            .Replace("/*NOTE*/", ", InlineInProjection = true")
+            .Replace("/*LINK*/", ", InlineInProjection = true") + @"
 public static class ProjectionScenario
 {
     public static string Run()
         => string.Join("","", new[]
         {
-            new NodeModel { Id = 1, Kind = NodeKind.Menu, Name = ""m"", Prompt = ""p"" },
-            new NodeModel { Id = 2, Kind = NodeKind.Transfer, Name = ""t"", Target = ""x"" },
-            new NodeModel { Id = 3, Name = ""n"" },
-        }.AsQueryable().ProjectToNode().ToList().Select(Show.Node));
+            new ItemModel { Id = 1, Kind = ItemKind.Note, Name = ""m"", Text = ""p"" },
+            new ItemModel { Id = 2, Kind = ItemKind.Link, Name = ""t"", Url = ""x"" },
+            new ItemModel { Id = 3, Name = ""n"" },
+        }.AsQueryable().ProjectToItem().ToList().Select(Show.Item));
 }
 ");
 
-        Assert.Equal("Menu1:m:p,Transfer2:t:x,Node3:n", Invoke(result, "Run", "Sample.ProjectionScenario"));
-        Assert.Contains("(source).Kind == global::Sample.NodeKind.Menu", result.GeneratedSource!);
+        Assert.Equal("Note1:m:p,Link2:t:x,Item3:n", Invoke(result, "Run", "Sample.ProjectionScenario"));
+        Assert.Contains("(source).Kind == global::Sample.ItemKind.Note", result.GeneratedSource!);
     }
 
     [Fact]
     public void Projection_IsSkippedWithAM050_WhenAPredicateIsntInlined()
     {
-        var result = RunClean(Model.Replace("/*MENU*/", ", InlineInProjection = true"));
+        var result = RunClean(Model.Replace("/*NOTE*/", ", InlineInProjection = true"));
 
         var skipped = Assert.Single(result.GeneratorDiagnostics, d => d.Id == "AM050");
-        Assert.Contains("its [MapIncludeWhen] predicate 'IsTransfer' isn't inlined", skipped.GetMessage());
-        Assert.DoesNotContain("ProjectToNode(", result.GeneratedSource);
+        Assert.Contains("its [MapIncludeWhen] predicate 'IsLink' isn't inlined", skipped.GetMessage());
+        Assert.DoesNotContain("ProjectToItem(", result.GeneratedSource);
     }
 
     [Theory]
-    [InlineData("nameof(IsMenu)/*MENU*/", "\"Missing\"", "has no static bool method 'Missing(Sample.NodeModel)'")]
-    [InlineData("[MapTo(typeof(MenuNode))]", "", "there's no mapping from 'Sample.NodeModel' to 'Sample.MenuNode'")]
-    [InlineData("public sealed class MenuNode : Node", "public sealed class MenuNode", "'Sample.MenuNode' doesn't derive from 'Sample.Node'")]
-    [InlineData("public static bool IsMenu(", "private static bool IsMenu(", "its predicate 'IsMenu' is private or protected")]
+    [InlineData("nameof(IsNote)/*NOTE*/", "\"Missing\"", "has no static bool method 'Missing(Sample.ItemModel)'")]
+    [InlineData("[MapTo(typeof(NoteItem))]", "", "there's no mapping from 'Sample.ItemModel' to 'Sample.NoteItem'")]
+    [InlineData("public sealed class NoteItem : Item", "public sealed class NoteItem", "'Sample.NoteItem' doesn't derive from 'Sample.Item'")]
+    [InlineData("public static bool IsNote(", "private static bool IsNote(", "its predicate 'IsNote' is private or protected")]
     public void InvalidDeclarations_AreReportedAsAM051(string find, string replace, string reason)
     {
         var result = GeneratorTestHelper.Run(Model.Replace(find, replace));

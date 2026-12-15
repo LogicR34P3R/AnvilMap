@@ -139,43 +139,43 @@ public class ArticleDto
     public string Summary { get; set; } = "";
 }
 
-public enum StepKind
+public enum EntryKind
 {
     Plain,
-    Menu,
-    Transfer,
+    Note,
+    Link,
 }
 
-[MapTo(typeof(StepDto))]
-[MapIncludeWhen(typeof(StepDto), typeof(MenuStepDto), nameof(IsMenu), InlineInProjection = true)]
-[MapIncludeWhen(typeof(StepDto), typeof(TransferStepDto), nameof(IsTransfer), InlineInProjection = true)]
-[MapTo(typeof(MenuStepDto))]
-[MapTo(typeof(TransferStepDto))]
-public class Step
+[MapTo(typeof(EntryDto))]
+[MapIncludeWhen(typeof(EntryDto), typeof(NoteEntryDto), nameof(IsNote), InlineInProjection = true)]
+[MapIncludeWhen(typeof(EntryDto), typeof(LinkEntryDto), nameof(IsLink), InlineInProjection = true)]
+[MapTo(typeof(NoteEntryDto))]
+[MapTo(typeof(LinkEntryDto))]
+public class Entry
 {
     public int Id { get; set; }
-    public StepKind Kind { get; set; }
+    public EntryKind Kind { get; set; }
     public string Name { get; set; } = "";
-    public string Prompt { get; set; } = "";
-    public string Target { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string Url { get; set; } = "";
 
-    public static bool IsMenu(Step step) => step.Kind == StepKind.Menu;
+    public static bool IsNote(Entry entry) => entry.Kind == EntryKind.Note;
 
-    public static bool IsTransfer(Step step) => step.Kind == StepKind.Transfer && step.Target != "";
+    public static bool IsLink(Entry entry) => entry.Kind == EntryKind.Link && entry.Url != "";
 }
 
-public class StepDto
+public class EntryDto
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
 }
 
-public sealed class MenuStepDto : StepDto
+public sealed class NoteEntryDto : EntryDto
 {
-    public string Prompt { get; set; } = "";
+    public string Text { get; set; } = "";
 }
 
-public sealed class TransferStepDto : StepDto
+public sealed class LinkEntryDto : EntryDto
 {
-    public string Target { get; set; } = "";
+    public string Url { get; set; } = "";
 }

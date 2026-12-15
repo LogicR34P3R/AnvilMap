@@ -10,8 +10,8 @@ using System.Collections.Generic;
 using System.Linq;
 using AnvilMap;
 
-namespace Domain { public sealed class BoardStep { public string Target { get; set; } = """"; } }
-namespace Data { public sealed class BoardStep { public string Target { get; set; } = """"; } }
+namespace Domain { public sealed class BoardEntry { public string Target { get; set; } = """"; } }
+namespace Data { public sealed class BoardEntry { public string Target { get; set; } = """"; } }
 ";
 
     private static string Run(GeneratorTestResult result)
@@ -27,15 +27,15 @@ namespace Data { public sealed class BoardStep { public string Target { get; set
         var result = GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    [MapTo(typeof(Domain.BoardStep))]
-    [MapTo(typeof(Data.BoardStep))]
-    public sealed class Step { public string Target { get; set; } = """"; }
+    [MapTo(typeof(Domain.BoardEntry))]
+    [MapTo(typeof(Data.BoardEntry))]
+    public sealed class Entry { public string Target { get; set; } = """"; }
 }
 ");
 
         GeneratorTestHelper.AssertNoUnexpectedErrors(result, "AM042");
         var conflict = Assert.Single(result.GeneratorDiagnostics, d => d.Id == "AM042");
-        Assert.Contains("ToBoardStep()", conflict.GetMessage());
+        Assert.Contains("ToBoardEntry()", conflict.GetMessage());
         Assert.Contains("MethodName", conflict.GetMessage());
         Assert.NotEqual(Location.None, conflict.Location);
     }
@@ -52,21 +52,21 @@ namespace Sample
         var result = GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    [MapTo(typeof(Domain.BoardStep))]
-    [MapTo(typeof(Data.BoardStep), MethodName = ""ToDataStep"")]
-    public sealed class Step { public string Target { get; set; } = """"; }
+    [MapTo(typeof(Domain.BoardEntry))]
+    [MapTo(typeof(Data.BoardEntry), MethodName = ""ToDataEntry"")]
+    public sealed class Entry { public string Target { get; set; } = """"; }
 
     public static class Scenario
     {
         public static string Run()
         {
-            var step = new Step { Target = ""t"" };
-            var domain = step.ToBoardStep();
-            var data = step.ToDataStep();
-            var into = step.ToDataStep(new Data.BoardStep());
-            var projected = new[] { step }.AsQueryable().ProjectToDataStep().Single();
-            var dispatched = GeneratedMappings.Map<Step, Data.BoardStep>(step);
-            var mapped = GeneratedMappings.Map<Data.BoardStep>(step);
+            var entry = new Entry { Target = ""t"" };
+            var domain = entry.ToBoardEntry();
+            var data = entry.ToDataEntry();
+            var into = entry.ToDataEntry(new Data.BoardEntry());
+            var projected = new[] { entry }.AsQueryable().ProjectToDataEntry().Single();
+            var dispatched = GeneratedMappings.Map<Entry, Data.BoardEntry>(entry);
+            var mapped = GeneratedMappings.Map<Data.BoardEntry>(entry);
             return $""{domain.Target}{data.Target}{into.Target}{projected.Target}{dispatched.Target}{mapped.Target}"";
         }
     }
@@ -74,7 +74,7 @@ namespace Sample
 ", references, interceptorsEnabled);
 
         Assert.Equal("tttttt", Run(result));
-        Assert.Contains("=> source.ToDataStep();", result.GeneratedSource);
+        Assert.Contains("=> source.ToDataEntry();", result.GeneratedSource);
     }
 
     [Fact]
@@ -83,14 +83,14 @@ namespace Sample
         var output = Run(GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    [MapTo(typeof(Domain.BoardStep), GenerateReverse = true, ReverseMethodName = ""ToSampleStep"")]
-    public sealed class Step { public string Target { get; set; } = """"; }
+    [MapTo(typeof(Domain.BoardEntry), GenerateReverse = true, ReverseMethodName = ""ToSampleEntry"")]
+    public sealed class Entry { public string Target { get; set; } = """"; }
 
     public static class Scenario
     {
         public static string Run()
-            => new Domain.BoardStep { Target = ""r"" }.ToSampleStep().Target
-               + new[] { new Domain.BoardStep { Target = ""p"" } }.AsQueryable().ProjectToSampleStep().Single().Target;
+            => new Domain.BoardEntry { Target = ""r"" }.ToSampleEntry().Target
+               + new[] { new Domain.BoardEntry { Target = ""p"" } }.AsQueryable().ProjectToSampleEntry().Single().Target;
     }
 }
 "));
@@ -104,41 +104,41 @@ namespace Sample
         var result = GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    [MapTo(typeof(Domain.BoardStep))]
-    [MapTo(typeof(Data.BoardStep), MethodName = ""ToDataStep"")]
-    public sealed class Step { public string Target { get; set; } = """"; }
+    [MapTo(typeof(Domain.BoardEntry))]
+    [MapTo(typeof(Data.BoardEntry), MethodName = ""ToDataEntry"")]
+    public sealed class Entry { public string Target { get; set; } = """"; }
 
     [MapTo(typeof(PlanDto), UpdateNestedInPlace = true)]
     public sealed class Plan
     {
-        public Step First { get; set; } = new();
-        public List<Step> Steps { get; set; } = new();
+        public Entry First { get; set; } = new();
+        public List<Entry> Entries { get; set; } = new();
     }
 
     public sealed class PlanDto
     {
-        public Data.BoardStep First { get; set; } = new();
-        public List<Data.BoardStep> Steps { get; set; } = new();
+        public Data.BoardEntry First { get; set; } = new();
+        public List<Data.BoardEntry> Entries { get; set; } = new();
     }
 
     public static class Scenario
     {
         public static string Run()
         {
-            var plan = new Plan { First = new Step { Target = ""a"" }, Steps = { new Step { Target = ""b"" }, new Step { Target = ""c"" } } };
+            var plan = new Plan { First = new Entry { Target = ""a"" }, Entries = { new Entry { Target = ""b"" }, new Entry { Target = ""c"" } } };
             var dto = plan.ToPlanDto();
-            var existing = new Data.BoardStep();
+            var existing = new Data.BoardEntry();
             var target = new PlanDto { First = existing };
             plan.ToPlanDto(target);
             var projected = new[] { plan }.AsQueryable().ProjectToPlanDto().Single();
-            return $""{dto.First.Target}{string.Concat(dto.Steps.Select(s => s.Target))}|{ReferenceEquals(target.First, existing)}{target.First.Target}|{projected.First.Target}{projected.Steps.Count}"";
+            return $""{dto.First.Target}{string.Concat(dto.Entries.Select(s => s.Target))}|{ReferenceEquals(target.First, existing)}{target.First.Target}|{projected.First.Target}{projected.Entries.Count}"";
         }
     }
 }
 ");
 
         Assert.Equal("abc|Truea|a2", Run(result));
-        Assert.Contains("source.First.ToDataStep()", result.GeneratedSource);
+        Assert.Contains("source.First.ToDataEntry()", result.GeneratedSource);
     }
 
     [Fact]
@@ -183,15 +183,15 @@ namespace Sample
         var output = Run(GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    public sealed class Step { public string Target { get; set; } = """"; }
+    public sealed class Entry { public string Target { get; set; } = """"; }
 
-    [MapFrom(typeof(Step), MethodName = ""ToStepView"", GenerateReverse = true, ReverseMethodName = ""ToStepModel"")]
-    public sealed class StepView { public string Target { get; set; } = """"; }
+    [MapFrom(typeof(Entry), MethodName = ""ToEntryView"", GenerateReverse = true, ReverseMethodName = ""ToEntryModel"")]
+    public sealed class EntryView { public string Target { get; set; } = """"; }
 
     public static class Scenario
     {
         public static string Run()
-            => new Step { Target = ""f"" }.ToStepView().ToStepModel().Target;
+            => new Entry { Target = ""f"" }.ToEntryView().ToEntryModel().Target;
     }
 }
 "));
@@ -200,7 +200,7 @@ namespace Sample
     }
 
     [Theory]
-    [InlineData("MethodName = \"to step\"", "MethodName", "to step")]
+    [InlineData("MethodName = \"to entry\"", "MethodName", "to entry")]
     [InlineData("MethodName = \"class\"", "MethodName", "class")]
     [InlineData("GenerateReverse = true, ReverseMethodName = \"1st\"", "ReverseMethodName", "1st")]
     public void InvalidMethodName_ReportsAM041AndFallsBackToTheDefault(string arguments, string option, string name)
@@ -208,15 +208,15 @@ namespace Sample
         var result = GeneratorTestHelper.Run(SameNamedDestinations + $@"
 namespace Sample
 {{
-    [MapTo(typeof(Domain.BoardStep), {arguments})]
-    public sealed class Step {{ public string Target {{ get; set; }} = """"; }}
+    [MapTo(typeof(Domain.BoardEntry), {arguments})]
+    public sealed class Entry {{ public string Target {{ get; set; }} = """"; }}
 }}
 ");
 
         GeneratorTestHelper.AssertNoUnexpectedErrors(result, "AM041");
         var diagnostic = Assert.Single(result.GeneratorDiagnostics, d => d.Id == "AM041");
         Assert.Contains($"{option} '{name}'", diagnostic.GetMessage());
-        Assert.Contains(option == "MethodName" ? "ToBoardStep(this global::Sample.Step" : "ToStep(this global::Domain.BoardStep", result.GeneratedSource);
+        Assert.Contains(option == "MethodName" ? "ToBoardEntry(this global::Sample.Entry" : "ToEntry(this global::Domain.BoardEntry", result.GeneratedSource);
     }
 
     [Fact]
@@ -225,13 +225,13 @@ namespace Sample
         var result = GeneratorTestHelper.Run(SameNamedDestinations + @"
 namespace Sample
 {
-    [MapTo(typeof(Domain.BoardStep), ReverseMethodName = ""ToSampleStep"")]
-    public sealed class Step { public string Target { get; set; } = """"; }
+    [MapTo(typeof(Domain.BoardEntry), ReverseMethodName = ""ToSampleEntry"")]
+    public sealed class Entry { public string Target { get; set; } = """"; }
 }
 ");
 
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
-        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM043" && d.GetMessage().Contains("ToSampleStep"));
-        Assert.DoesNotContain("ToSampleStep", result.GeneratedSource);
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM043" && d.GetMessage().Contains("ToSampleEntry"));
+        Assert.DoesNotContain("ToSampleEntry", result.GeneratedSource);
     }
 }
