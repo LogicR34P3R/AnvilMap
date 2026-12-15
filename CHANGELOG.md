@@ -34,6 +34,12 @@ All notable changes to this project are documented here. Format based on
 
 ### Changed
 
+- The generated code is cheaper to compile and to start. A plain mapping call no longer builds
+  every SQL projection expression and dispatch table first: the dispatch tables are built when the
+  dispatcher or `IMapper` is first used, and all projections (built in groups of 50) when the first
+  one is read. At 990 mappings the first mapping call drops from ~376 ms to ~1 ms and compiling the
+  generated code from ~3.7 s to ~1.9 s (measured with the new
+  `benchmarks/AnvilMap.Benchmarks.Generator`). The public `...Projection` fields stay fields.
 - With `OnTypeMismatch = Replace`, a keyed collection update puts the replacement at the old item's
   index when the collection is an `IList<T>`, instead of removing the old item and appending the new
   one at the end.

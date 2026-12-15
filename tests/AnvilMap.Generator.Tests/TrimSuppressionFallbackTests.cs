@@ -92,12 +92,11 @@ public sealed class UserDto
 
         Assert.DoesNotContain("UnconditionalSuppressMessage", source);
         Assert.DoesNotContain("DynamicDependency", source);
-        // The explicit-static-constructor structure itself is plain C#, unaffected by capability -
-        // still used (not reverted to an inline field initializer) even without the attributes.
+        // Still built in a projection group, just without the attributes.
         Assert.Contains(
-            "public static readonly Expression<Func<global::Sample.User, global::Sample.UserDto>> UserToUserDtoProjection;",
+            "public static readonly Expression<Func<global::Sample.User, global::Sample.UserDto>> UserToUserDtoProjection = ProjectionGroup0.UserToUserDtoProjection;",
             source);
-        Assert.Contains("static GeneratedMappings_AnvilMap_Generator_Tests_Target()", source);
+        Assert.DoesNotContain("static GeneratedMappings_AnvilMap_Generator_Tests_Target()", source);
         Assert.Contains(
             "UserToUserDtoProjection = source => new global::Sample.UserDto { Id = source.Id, Name = source.Name };",
             source);
@@ -150,9 +149,8 @@ public sealed record UserDto(int Id, string Name);
         Assert.Contains("source => new global::Sample.UserDto(source.Id, source.Name);", source);
         Assert.DoesNotContain("DynamicDependency", source);
         Assert.DoesNotContain("UnconditionalSuppressMessage", source);
-        // Still uses the explicit-static-constructor structure regardless - that part is
-        // unconditional, plain C#, independent of whether any attribute is needed on top of it.
-        Assert.Contains("static GeneratedMappings_AnvilMap_Generator_Tests_Target()", source);
+        // The mappings class has no static constructor either way; only the projection groups do.
+        Assert.DoesNotContain("static GeneratedMappings_AnvilMap_Generator_Tests_Target()", source);
 
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
     }

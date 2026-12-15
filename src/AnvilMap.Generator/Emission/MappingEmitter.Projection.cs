@@ -17,9 +17,8 @@ internal static partial class MappingEmitter
         IReadOnlyDictionary<(string Source, string Destination), string> unprojectable,
         HashSet<(string Source, string Destination)> mappingsWithOrphanedNestedReference,
         IReadOnlyDictionary<(string Source, string Destination), string> projectionFieldNames,
-        List<string> projectionFieldInitializers,
+        List<ProjectionInitializer> initializers,
         List<ProjectionField> projectionFields,
-        HashSet<string> destinationTypesUsingBind,
         bool useNullableReferenceTypes,
         System.Action<ProjectionGap>? report)
     {
@@ -39,7 +38,8 @@ internal static partial class MappingEmitter
         // `visiting` guards against infinite recursion on a cyclic mapping graph; hitting an
         // already-visiting pair aborts the whole projection rather than truncating it.
         var visiting = new HashSet<(string, string)>();
-        var body = BuildProjectionInitializer(mapping, byPair, unprojectable, "source", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
+        var bindTypes = new HashSet<string>();
+        var body = BuildProjectionInitializer(mapping, byPair, unprojectable, "source", visiting, bindTypes, useNullableReferenceTypes, report);
 
         if (body is null)
         {
@@ -73,10 +73,17 @@ internal static partial class MappingEmitter
         var destination = mapping.Destination.FullyQualifiedName;
         var fieldName = projectionFieldNames[(source, destination)];
 
-        // No inline initializer - assigned in Emit()'s shared explicit static constructor
-        // instead, since an implicit one can't carry the trim-suppression attributes it needs.
-        writer.WriteLine($"public static readonly Expression<Func<{source}, {destination}>> {fieldName};");
+        var group = ProjectionGroupName(initializers.Count / ProjectionsPerGroup);
+        writer.WriteLine($"public static readonly Expression<Func<{source}, {destination}>> {fieldName} = {group}.{fieldName};");
         writer.WriteLine();
+
+        initializers.Add(new ProjectionInitializer(
+            fieldName,
+            $"Expression<Func<{source}, {destination}>>",
+            body.Contains(InlineReferencedProjectionMethod)
+                ? $"{ExpandReferencedProjectionsMethod}<{source}, {destination}>(source => {body})"
+                : $"source => {body}",
+            bindTypes));
 
         writer.Summary($"Projects a queryable of <c>{CodeWriter.Escape(mapping.Source.DisplayName)}</c> to " +
             $"<c>{CodeWriter.Escape(mapping.Destination.DisplayName)}</c>, translatable by the query provider (e.g. EF Core).");
@@ -88,10 +95,52 @@ internal static partial class MappingEmitter
 
         writer.WriteLine();
 
-        projectionFieldInitializers.Add(body.Contains(InlineReferencedProjectionMethod)
-            ? $"{fieldName} = {ExpandReferencedProjectionsMethod}<{source}, {destination}>(source => {body});"
-            : $"{fieldName} = source => {body};");
         projectionFields.Add(new ProjectionField(source, destination, fieldName));
+    }
+
+    private const int ProjectionsPerGroup = 50;
+
+    private static string ProjectionGroupName(int index) => $"ProjectionGroup{index}";
+
+    private static void EmitProjectionGroups(CodeWriter writer, IReadOnlyList<ProjectionInitializer> initializers, bool canSuppressTrimWarnings)
+    {
+        for (var start = 0; start < initializers.Count; start += ProjectionsPerGroup)
+        {
+            var group = initializers.Skip(start).Take(ProjectionsPerGroup).ToList();
+            var className = ProjectionGroupName(start / ProjectionsPerGroup);
+
+            using (writer.Block($"private static class {className}"))
+            {
+                foreach (var initializer in group)
+                {
+                    writer.WriteLine($"internal static readonly {initializer.FieldType} {initializer.FieldName};");
+                }
+
+                writer.WriteLine();
+
+                var bindTypes = group.SelectMany(i => i.BindTypes).Distinct().ToList();
+
+                if (canSuppressTrimWarnings && bindTypes.Count > 0)
+                {
+                    foreach (var bindType in bindTypes)
+                    {
+                        writer.WriteLine($"[System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties, typeof({bindType}))]");
+                    }
+
+                    writer.WriteLine("[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2026\", Justification = \"The [DynamicDependency] attributes above already guarantee every destination property Expression.Bind reflects over here is kept.\")]");
+                }
+
+                using (writer.Block($"static {className}()"))
+                {
+                    foreach (var initializer in group)
+                    {
+                        writer.WriteLine($"{initializer.FieldName} = {initializer.Expression};");
+                    }
+                }
+            }
+
+            writer.WriteLine();
+        }
     }
 
     private static Dictionary<(string Source, string Destination), string> AssignProjectionFieldNames(
