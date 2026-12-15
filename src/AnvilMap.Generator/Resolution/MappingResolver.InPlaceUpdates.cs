@@ -27,7 +27,7 @@ internal static partial class MappingResolver
         return model;
     }
 
-    private static string? TryBuildCollectionKey(
+    private static string? TryBuildCollectionKeyCore(
         Compilation compilation,
         MappingDeclaration declaration,
         IPropertySymbol destinationProperty,

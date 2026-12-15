@@ -20,6 +20,12 @@ All notable changes to this project are documented here. Format based on
   whose constructor can't be matched. Settable properties are still mapped after it. The SQL
   projection inlines the factory with `InlineInProjection = true`, or another factory named in
   `ProjectUsing`. New diagnostics AM049 (unusable factory) and AM050 (no projection).
+- `MatchPool<TKey, TItem>` and `[MapCollectionKey(..., Pool = ...)]`: keyed collections across a
+  whole tree take existing items from a shared pool in the mapping context, so an item that moved
+  to another collection is updated in place instead of being recreated. Unknown keys throw; new
+  items are recognized by a default key or an `IsNew` method.
+- `[MapCollectionKey(..., Rebuild = true)]` rebuilds the collection in source order, and
+  `ParentProperty` / `OrderProperty` set each item's owner and 0-based position.
 
 ### Changed
 

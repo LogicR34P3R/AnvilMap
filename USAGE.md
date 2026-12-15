@@ -618,6 +618,66 @@ public sealed class BoardDto
 - Unmatched items, `OnUnmatched`, and `null` collections behave the same as with keys.
 - It can't be combined with key properties in the same attribute (`AM031`).
 
+### Rebuilding in source order (`Rebuild`, `ParentProperty`, `OrderProperty`)
+
+By default matched items stay where they are and new items are appended. Set `Rebuild = true` to
+clear the collection and re-add the items in source order instead (unmatched items kept by
+`OnUnmatched = Keep`, and items with a `null` key, go after them). `ParentProperty` names a
+property on the element that's set to the object owning the collection, and `OrderProperty` an
+`int` property set to the item's 0-based position; either one implies `Rebuild`.
+
+### Moving items between collections (`Pool`)
+
+In a tree (branches holding items, items holding branches), an item can move to another branch.
+Matching against the new branch's own items can't find it. A `MatchPool<TKey, TItem>` holds every
+existing item of the tree, indexed by key, and every collection that names it takes its items
+from there:
+
+```csharp
+public sealed class TreeContext
+{
+    public MatchPool<int, Item> Items { get; } = new();
+}
+
+[MapBetween(typeof(ContainerModel), typeof(Container), Context = typeof(TreeContext))]
+[MapCollectionKey(typeof(Container), nameof(Container.Items), nameof(IItemModel.Id), nameof(Item.Id),
+    Pool = nameof(TreeContext.Items),
+    ParentProperty = nameof(Item.Parent),
+    OrderProperty = nameof(Item.Position))]
+public static class ContainerMap { }
+
+var context = new TreeContext();
+foreach (var item in AllItems(root))   // walk the loaded tree once
+{
+    context.Items.Add(item.Id, item);
+}
+
+model.ToContainer(root, context);
+await db.SaveChangesAsync();
+```
+
+For each source item:
+- a new item (key equal to the key type's default, e.g. `0`, or whatever `IsNew` says) is mapped
+  and added;
+- otherwise the existing item with that key is taken from the pool and updated in place, wherever
+  it was before (through the element's two-argument overload, so polymorphic updates and
+  `OnTypeMismatch` work as usual);
+- a key that isn't in the pool (or was already taken) throws `InvalidOperationException`.
+
+Each collection is then rebuilt in source order with parent and position set. An item that moved
+disappears from its old collection because that collection is rebuilt too. Items nobody took are
+left in `pool.Remaining`; with EF Core and a required relationship they're deleted as orphans on
+`SaveChanges`.
+
+- `Pool` names a property or field of the mapping's `Context` type. Its key type must be the
+  destination key's type and its item type the collection's element type. It needs a single key
+  property, can't be combined with `MatchUsing`, and ignores `OnUnmatched`.
+- `IsNew = nameof(Method)` names a `static bool Method(TSourceElement)` (optionally with the
+  context) on the type carrying the attribute.
+- Nested collections (e.g. a folder's own content, mapped with `UpdateNestedInPlace`) receive the
+  same context, so the same pool reaches every level.
+- Filling the pool is up to you: the generator can't know how to walk your tree.
+
 ### Which one to use
 
 | Use | When | Cost |
@@ -1089,10 +1149,8 @@ Then use the return value: a keyed collection update (`[MapCollectionKey]`) or
 the collection is an `IList<T>`).
 
 For a tree where items can move between collections, matching per collection isn't enough: a
-moved item would be removed in one place and recreated in the other. Keep that part hand-written
-(index the existing items by key across the whole tree, then rebuild each collection) and let the
-generated overloads do the per-item work: `model.ToItem()` for a new item, `model.ToItem(existing)`
-for an existing one.
+moved item would be removed in one place and recreated in the other. Use a `MatchPool` (see
+"Moving items between collections" below).
 
 `ProjectTo{Dest}()` is polymorphic too. The projection is a chain of type tests, most-derived
 first, which EF Core translates to discriminator checks (TPH) or joined-table checks (TPT):

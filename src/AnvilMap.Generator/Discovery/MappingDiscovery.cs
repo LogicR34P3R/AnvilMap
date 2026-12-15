@@ -304,6 +304,9 @@ internal static class MappingDiscovery
             : null;
     }
 
+    private static string? NamedString(AttributeData attribute, string name)
+        => attribute.NamedArguments.FirstOrDefault(x => x.Key == name).Value.Value is string { Length: > 0 } value ? value : null;
+
     private static ExplicitCollectionKeyMapping? TryCreateCollectionKeyMapping(AttributeData attribute)
     {
         var arguments = attribute.ConstructorArguments;
@@ -337,7 +340,12 @@ internal static class MappingDiscovery
                 RemoveUnmatched: onUnmatched == 0,
                 string.IsNullOrWhiteSpace(matchUsing) ? null : matchUsing,
                 TreatNullSourceAsEmpty: onNullSource == 1,
-                MatchDuplicatesInOrder: duplicateKeys == 1)
+                MatchDuplicatesInOrder: duplicateKeys == 1,
+                Pool: NamedString(attribute, "Pool"),
+                IsNew: NamedString(attribute, "IsNew"),
+                Rebuild: attribute.NamedArguments.FirstOrDefault(x => x.Key == "Rebuild").Value.Value as bool? ?? false,
+                ParentProperty: NamedString(attribute, "ParentProperty"),
+                OrderProperty: NamedString(attribute, "OrderProperty"))
             : null;
     }
 

@@ -111,4 +111,40 @@ public sealed class MapCollectionKeyAttribute : Attribute
     /// <see cref="MatchUsing"/>, which always matches in collection order.
     /// </summary>
     public DuplicateKeyBehavior DuplicateKeys { get; set; }
+
+    /// <summary>
+    /// The name of a <see cref="MatchPool{TKey, TItem}"/> property or field on the mapping's
+    /// context, keyed by the destination key, that existing items are taken from instead of from
+    /// this collection alone. A source item that isn't new (see <see cref="IsNew"/>) updates the
+    /// item taken from the pool, wherever it was before, and an unknown key throws
+    /// <see cref="InvalidOperationException"/>. Needs a single key property and a <c>Context</c>,
+    /// and implies <see cref="Rebuild"/>; <see cref="OnUnmatched"/> doesn't apply.
+    /// </summary>
+    public string? Pool { get; set; }
+
+    /// <summary>
+    /// With <see cref="Pool"/>: the name of a <c>static bool</c> method taking the source element
+    /// (optionally with the context) that returns <see langword="true"/> for an item to create
+    /// rather than look up. Without it, an item whose key is the key type's default (e.g. 0) is new.
+    /// </summary>
+    public string? IsNew { get; set; }
+
+    /// <summary>
+    /// Clear the destination collection and re-add the items in source order, instead of keeping
+    /// matched items where they are and appending new ones. Unmatched items kept by
+    /// <see cref="UnmatchedItemBehavior.Keep"/> go after them.
+    /// </summary>
+    public bool Rebuild { get; set; }
+
+    /// <summary>
+    /// A property on the destination element that is set to the object owning the collection.
+    /// Implies <see cref="Rebuild"/>.
+    /// </summary>
+    public string? ParentProperty { get; set; }
+
+    /// <summary>
+    /// An <see cref="int"/> property on the destination element that is set to the item's
+    /// 0-based position. Implies <see cref="Rebuild"/>.
+    /// </summary>
+    public string? OrderProperty { get; set; }
 }
