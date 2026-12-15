@@ -1325,8 +1325,10 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM042 | Error | Two mappings from the same source type would generate the same method name, e.g. two destinations named `Step` in different namespaces. The second one is skipped; set `MethodName` on one of them. |
 | AM043 | Warning | `ReverseMethodName` is set without `GenerateReverse`, so it has no effect. |
 | AM044 | Error | A `[MapInclude]`'s derived mapping wasn't generated itself (e.g. `AM006`), so the include was dropped. |
-| AM045 | Error | A property is left out of the SQL projection of a mapping with `StrictProjection` (or `AnvilMapStrictProjection`) set, for one of the reasons `AM005`, `AM022`, `AM023`, `AM034` and `AM040` describe. Reported instead of that diagnostic, once per property, at the strict mapping's attribute. See "Strict projections". |
-| AM046 | Error | No SQL projection could be generated for a strict mapping (a cyclic graph, `AM002`, or a polymorphic mapping, `AM028`). |
+| AM045 | Error | A property is left out of the SQL projection of a mapping with `StrictProjection` (or `AnvilMapStrictProjection`) set, for one of the reasons `AM005`, `AM022`, `AM023`, `AM034`, `AM040` and `AM048` describe. Reported instead of that diagnostic, once per property, at the strict mapping's attribute. See "Strict projections". |
+| AM046 | Error | No SQL projection could be generated for a strict mapping (a cyclic graph, `AM002`, a polymorphic mapping, `AM028`, or a required property a projection can't set, `AM047`). |
+| AM047 | Warning | No SQL projection was generated because a `required` destination property can't be set in one (for one of the reasons `AM005`, `AM022`, `AM023`, `AM034`, `AM040` describe, or because its own mapping has no projection). A projection without it wouldn't compile (`CS9035`); the in-memory mapping still sets it. Give the property a projectable value (e.g. `[MapUsing]` with `ProjectUsing`), or remove `required`. |
+| AM048 | Info | A nested or collection property is left out of the SQL projection because its own mapping has no projection (`AM047`). The in-memory mapper still maps it. |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.

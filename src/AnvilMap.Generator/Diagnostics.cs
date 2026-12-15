@@ -373,4 +373,20 @@ internal static class Diagnostics
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor RequiredPropertyNotProjectable = new(
+        id: "AM047",
+        title: "SQL projection not generated because a required property can't be projected",
+        messageFormat: "No SQL projection was generated for '{0}' -> '{1}': {2}. A projection without it wouldn't compile (CS9035). The in-memory mapping still sets it. Give the property a value a projection can express (e.g. [MapUsing] with ProjectUsing, or a converter without the context), or remove 'required'.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor CalledMappingHasNoProjection = new(
+        id: "AM048",
+        title: "Property excluded from SQL projection because its mapping has no projection",
+        messageFormat: "Property '{0}' on '{1}' -> '{2}' is left out of the SQL projection because its mapping '{3}' -> '{4}' has no SQL projection (see AM047). The imperative mapper still maps it.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
 }

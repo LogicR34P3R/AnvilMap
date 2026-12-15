@@ -14,6 +14,11 @@ All notable changes to this project are documented here. Format based on
   property whose type converts implicitly to the parameter's (`int` → `int?`) is accepted. Such
   types (e.g. from an external SDK) were previously skipped with AM006. AM006 now names the first
   parameter that couldn't be matched, and why.
+- A `required` destination property that a SQL projection can't set (e.g. mapped by a `[MapUsing]`
+  converter that takes the context) no longer produces a projection that fails to compile with
+  CS9035. That mapping gets no projection, reported by the new warning AM047 (AM046 under
+  `StrictProjection`); a projection that nests it leaves the property out (new Info AM048), or is
+  itself skipped when that property is required too. The in-memory mapping is unchanged.
 
 ## [3.0.1] - 2026-12-14
 

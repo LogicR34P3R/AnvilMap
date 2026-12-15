@@ -141,10 +141,11 @@ internal static partial class MappingEmitter
                     var destinationTypesUsingBind = new HashSet<string>();
                     var projectionFieldNames = AssignProjectionFieldNames(validMappings);
                     var projectionGaps = new List<(MappingModel Root, ProjectionGap Gap)>();
+                    var unprojectable = FindUnprojectableMappings(validMappings);
 
                     foreach (var mapping in validMappings)
                     {
-                        EmitProjection(writer, mapping, byPair, mappingsWithOrphanedNestedReference, projectionFieldNames, projectionFieldInitializers, projectionFields, destinationTypesUsingBind, capabilities.UseNullableReferenceTypes, gap => projectionGaps.Add((mapping, gap)));
+                        EmitProjection(writer, mapping, byPair, unprojectable, mappingsWithOrphanedNestedReference, projectionFieldNames, projectionFieldInitializers, projectionFields, destinationTypesUsingBind, capabilities.UseNullableReferenceTypes, gap => projectionGaps.Add((mapping, gap)));
                     }
 
                     ReportProjectionGaps(projectionGaps, report);
