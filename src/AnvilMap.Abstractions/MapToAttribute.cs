@@ -72,7 +72,7 @@ public sealed class MapToAttribute : Attribute
     /// <summary>
     /// The name of the generated mapping method, in place of the default <c>To{Dest}</c>. The SQL
     /// projection method is named <c>Project{MethodName}</c>. Set it when one source type maps to
-    /// two destination types that share a name (e.g. <c>Domain.Step</c> and <c>Data.Step</c>), since
+    /// two destination types that share a name (e.g. <c>Domain.Entry</c> and <c>Data.Entry</c>), since
     /// both would otherwise generate <c>ToStep()</c> on the same source (AM042). Must be a valid C#
     /// identifier (AM041).
     /// </summary>

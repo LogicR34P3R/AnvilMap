@@ -27,7 +27,7 @@ internal static partial class MappingResolver
         return model;
     }
 
-    private static string? TryBuildCollectionKey(
+    private static string? TryBuildCollectionKeyCore(
         Compilation compilation,
         MappingDeclaration declaration,
         IPropertySymbol destinationProperty,
@@ -65,7 +65,7 @@ internal static partial class MappingResolver
             return $"its element type '{elementDestination.ToDisplayString()}' is a value type, so existing items can't be updated in place";
         }
 
-        if (destinationProperty.SetMethod!.IsInitOnly)
+        if (destinationProperty.SetMethod is null || destinationProperty.SetMethod.IsInitOnly)
         {
             return "it's init-only, so the collection can't be updated after construction";
         }
@@ -132,7 +132,7 @@ internal static partial class MappingResolver
             parts.Add(new CollectionKeyPart(sourceKey.Name, destinationKey.Name, TypeModel.From(keyType), keyNullable));
         }
 
-        model = new CollectionKeyModel(parts, key.RemoveUnmatched);
+        model = new CollectionKeyModel(parts, key.RemoveUnmatched, TreatNullSourceAsEmpty: key.TreatNullSourceAsEmpty, MatchDuplicatesInOrder: key.MatchDuplicatesInOrder);
 
         return null;
     }
@@ -183,7 +183,8 @@ internal static partial class MappingResolver
             key.RemoveUnmatched,
             chosen.Name,
             TypeModel.From(methodHost),
-            chosen.Parameters.Length == 3);
+            chosen.Parameters.Length == 3,
+            key.TreatNullSourceAsEmpty);
 
         return null;
     }

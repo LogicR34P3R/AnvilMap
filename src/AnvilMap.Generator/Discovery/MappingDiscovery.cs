@@ -58,6 +58,10 @@ internal static class MappingDiscovery
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapUsingAttribute)
             .ToArray();
 
+        var mapFactoryAttributes = declaringSymbol.GetAttributes()
+            .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapFactoryAttribute)
+            .ToArray();
+
         var mapDefaultAttributes = declaringSymbol.GetAttributes()
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapDefaultAttribute)
             .ToArray();
@@ -72,6 +76,10 @@ internal static class MappingDiscovery
 
         var mapIncludeAttributes = declaringSymbol.GetAttributes()
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIncludeAttribute)
+            .ToArray();
+
+        var mapIncludeWhenAttributes = declaringSymbol.GetAttributes()
+            .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapIncludeWhenAttribute)
             .ToArray();
 
         var result = ImmutableArray.CreateBuilder<MappingDeclaration>();
@@ -95,7 +103,10 @@ internal static class MappingDiscovery
             var explicitConditions = ExtractMatching(mapConditionAttributes, otherSide, TryCreateConditionMapping);
             var explicitConverters = ExtractMatching(mapUsingAttributes, otherSide, TryCreateConverterMapping);
             var explicitDefaults = ExtractMatching(mapDefaultAttributes, otherSide, TryCreateDefaultMapping);
-            var explicitIncludes = ExtractMatching(mapIncludeAttributes, otherSide, TryCreateIncludeMapping);
+            var explicitFactory = ExtractMatching(mapFactoryAttributes, otherSide, TryCreateFactoryMapping, 2).FirstOrDefault();
+            var explicitIncludes = ExtractMatching(mapIncludeWhenAttributes, otherSide, a => TryCreateIncludeWhenMapping(a, sourceSymbol))
+                .Concat(ExtractMatching(mapIncludeAttributes, otherSide, TryCreateIncludeMapping))
+                .ToList();
             var explicitCollectionKeys = ExtractMatching(mapCollectionKeyAttributes, otherSide, TryCreateCollectionKeyMapping, 2, 4);
             var explicitIgnores = ExtractMatching(mapIgnorePropertyAttributes, otherSide, a => a.ConstructorArguments[1].Value as string, 2);
 
@@ -158,7 +169,8 @@ internal static class MappingDiscovery
                 reverseMethodName,
                 replaceOnTypeMismatch,
                 strictProjection,
-                mapAttribute.ApplicationSyntaxReference?.GetSyntax().GetLocation()));
+                mapAttribute.ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+                explicitFactory));
         }
 
         return result.ToImmutable();
@@ -269,6 +281,23 @@ internal static class MappingDiscovery
             : null;
     }
 
+    private static ExplicitFactoryMapping? TryCreateFactoryMapping(AttributeData attribute)
+    {
+        var factoryMethod = attribute.ConstructorArguments[1].Value?.ToString();
+
+        var inlineInProjection = attribute.NamedArguments
+            .FirstOrDefault(x => x.Key == "InlineInProjection")
+            .Value.Value as bool? ?? false;
+
+        var projectUsing = attribute.NamedArguments
+            .FirstOrDefault(x => x.Key == "ProjectUsing")
+            .Value.Value as string;
+
+        return string.IsNullOrWhiteSpace(factoryMethod)
+            ? null
+            : new ExplicitFactoryMapping(factoryMethod!, inlineInProjection, string.IsNullOrWhiteSpace(projectUsing) ? null : projectUsing);
+    }
+
     private static ExplicitDefaultMapping? TryCreateDefaultMapping(AttributeData attribute)
     {
         var destinationProperty = attribute.ConstructorArguments[1].Value?.ToString();
@@ -280,6 +309,9 @@ internal static class MappingDiscovery
             ? new ExplicitDefaultMapping(destinationProperty!, FormatDefaultValueLiteral(attribute.ConstructorArguments[2]))
             : null;
     }
+
+    private static string? NamedString(AttributeData attribute, string name)
+        => attribute.NamedArguments.FirstOrDefault(x => x.Key == name).Value.Value is string { Length: > 0 } value ? value : null;
 
     private static ExplicitCollectionKeyMapping? TryCreateCollectionKeyMapping(AttributeData attribute)
     {
@@ -296,6 +328,14 @@ internal static class MappingDiscovery
             .FirstOrDefault(x => x.Key == "MatchUsing")
             .Value.Value as string;
 
+        var onNullSource = attribute.NamedArguments
+            .FirstOrDefault(x => x.Key == "OnNullSource")
+            .Value.Value as int? ?? 0;
+
+        var duplicateKeys = attribute.NamedArguments
+            .FirstOrDefault(x => x.Key == "DuplicateKeys")
+            .Value.Value as int? ?? 0;
+
         return !string.IsNullOrWhiteSpace(destinationProperty) &&
                sourceElementKeys is not null &&
                destinationElementKeys is not null
@@ -304,7 +344,14 @@ internal static class MappingDiscovery
                 sourceElementKeys,
                 destinationElementKeys,
                 RemoveUnmatched: onUnmatched == 0,
-                string.IsNullOrWhiteSpace(matchUsing) ? null : matchUsing)
+                string.IsNullOrWhiteSpace(matchUsing) ? null : matchUsing,
+                TreatNullSourceAsEmpty: onNullSource == 1,
+                MatchDuplicatesInOrder: duplicateKeys == 1,
+                Pool: NamedString(attribute, "Pool"),
+                IsNew: NamedString(attribute, "IsNew"),
+                Rebuild: attribute.NamedArguments.FirstOrDefault(x => x.Key == "Rebuild").Value.Value as bool? ?? false,
+                ParentProperty: NamedString(attribute, "ParentProperty"),
+                OrderProperty: NamedString(attribute, "OrderProperty"))
             : null;
     }
 
@@ -322,6 +369,25 @@ internal static class MappingDiscovery
         }
 
         return argument.Value is string key && !string.IsNullOrWhiteSpace(key) ? new[] { key } : null;
+    }
+
+    private static ExplicitIncludeMapping? TryCreateIncludeWhenMapping(AttributeData attribute, INamedTypeSymbol source)
+    {
+        if (attribute.ConstructorArguments[1].Value is not INamedTypeSymbol derivedDestination ||
+            attribute.ConstructorArguments[2].Value is not string predicate ||
+            string.IsNullOrWhiteSpace(predicate))
+        {
+            return null;
+        }
+
+        return new ExplicitIncludeMapping(
+            TypeModel.From(source),
+            TypeModel.From(derivedDestination),
+            source,
+            derivedDestination,
+            attribute.NamedArguments.FirstOrDefault(x => x.Key == "InheritConfiguration").Value.Value as bool? ?? false,
+            predicate,
+            attribute.NamedArguments.FirstOrDefault(x => x.Key == "InlineInProjection").Value.Value as bool? ?? false);
     }
 
     private static ExplicitIncludeMapping? TryCreateIncludeMapping(AttributeData attribute)

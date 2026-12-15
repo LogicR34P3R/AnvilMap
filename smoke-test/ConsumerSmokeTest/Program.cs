@@ -103,9 +103,9 @@ static void VerifyInterceptors()
 static void VerifyInlineProjection()
 {
     var text = ReadGeneratedMappingsSource();
-    var projectionLine = text.Split('\n').FirstOrDefault(l => l.Contains("ProductToProductDtoProjection ="));
+    var projectionLine = text.Split('\n').FirstOrDefault(l => l.Contains("ProductToProductDtoProjection = source =>"));
 
-    Check(projectionLine is not null, "Projection field initializer for Product -> ProductDto exists");
+    Check(projectionLine is not null, "Projection expression for Product -> ProductDto exists");
     Check(!projectionLine!.Contains("FormatPrice("), "InlineInProjection spliced the converter body instead of calling it");
     Check(projectionLine.Contains("(source).Price.ToString(\"F2\""), "Inlined converter body is present in the projection");
     Console.WriteLine("Inline-projection smoke test passed: [MapUsing] InlineInProjection spliced into the real generated projection.");

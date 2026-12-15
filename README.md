@@ -24,7 +24,8 @@ reference; each section below links straight to its part of it.
 - **Polymorphic mapping** (`[MapInclude]`) — a base mapping dispatches on the source's runtime
   type, so a `Dog` produces a `DogDto`, not a base `AnimalDto` missing its `Breed`. Works in SQL
   projections too (TPH and TPT), across multi-level hierarchies, and can inherit the base
-  mapping's configuration (`InheritConfiguration`).
+  mapping's configuration (`InheritConfiguration`). Or pick the derived type from a value such as
+  a kind property (`[MapIncludeWhen]`).
 - **Custom converters** (`[MapUsing]`), optionally spliced directly into the SQL projection
   (`InlineInProjection`) instead of staying an opaque call, or paired with a SQL-friendly twin
   (`ProjectUsing`).
@@ -34,7 +35,11 @@ reference; each section below links straight to its part of it.
 - **Updating existing objects** — map onto an EF Core entity you already loaded: collections
   matched by a single or composite key, or by your own match method (`[MapCollectionKey]`;
   see [which one to use](USAGE.md#which-one-to-use)), nested objects updated in place (`UpdateNestedInPlace`),
-  and partial updates that skip `null` source values (`SkipNullSourceValues`).
+  and partial updates that skip `null` source values (`SkipNullSourceValues`). In a tree, a
+  `MatchPool` keeps an item that moved to another branch instead of recreating it.
+- **Constructors and factories** — destinations without a parameterless constructor are built
+  through a matching constructor, or through your own static factory (`[MapFactory]`) for types
+  such as external SDK classes.
 - **Typed mapping context** (`Context = typeof(T)`) — pass runtime state or services into
   converters and conditions, without static state.
 - **Automatic enum conversions** and broad collection-shape support (`List<T>`, arrays,

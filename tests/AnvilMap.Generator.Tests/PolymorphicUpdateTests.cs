@@ -173,6 +173,20 @@ public static class Scenario
     }
 }
 
+public static class OrderScenario
+{
+    public static string ReplacedItemKeepsItsPosition()
+    {
+        var container = new Container { Id = 9, Items = { new Note { Id = 1 }, new Note { Id = 2 }, new Note { Id = 3 } } };
+        new ContainerModel
+        {
+            Id = 9,
+            Items = { new NoteModel { Id = 1 }, new LinkModel { Id = 2, Url = ""u"" }, new NoteModel { Id = 3 } }
+        }.ToContainer(container);
+        return Describe.Items(container.Items);
+    }
+}
+
 public sealed class Unknown : IItemModel
 {
     public int Id { get; set; }
@@ -563,5 +577,13 @@ public static class Scenario
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
         Assert.Contains(": default(global::Sample.ShapeDto)!)", result.GeneratedSource);
         Assert.Equal("CircleDto,null", (string)result.Assembly!.GetType("Sample.Scenario")!.GetMethod("Run")!.Invoke(null, null)!);
+    }
+
+    [Fact]
+    public void KeyedCollection_WithReplace_KeepsTheReplacedItemsPosition()
+    {
+        var result = RunScenario(replace: true);
+
+        Assert.Equal("Note1:,Link2:u,Note3:", (string)result.Assembly!.GetType("Sample.OrderScenario")!.GetMethod("ReplacedItemKeepsItsPosition")!.Invoke(null, null)!);
     }
 }

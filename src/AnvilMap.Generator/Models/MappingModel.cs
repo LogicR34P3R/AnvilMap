@@ -27,7 +27,9 @@ internal sealed record MappingModel(
     bool ReplaceOnTypeMismatch = false,
     bool IncludesSupportUpdateInPlace = false,
     bool? StrictProjection = null,
-    Location? Location = null)
+    Location? Location = null,
+    string? ConstructorMismatchReason = null,
+    FactoryModel? Factory = null)
 {
     public string MethodName => CustomMethodName ?? "To" + Destination.SimpleName;
 
@@ -36,6 +38,7 @@ internal sealed record MappingModel(
     public bool IsPolymorphic => Includes is { Count: > 0 };
 
     public bool BaseSupportsUpdateInPlace =>
+        Factory is null &&
         ConstructorParameterProperties is not { Count: > 0 } &&
         !Properties.Any(p => p.DestinationIsInitOnly);
 

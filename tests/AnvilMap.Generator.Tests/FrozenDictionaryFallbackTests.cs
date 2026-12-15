@@ -70,10 +70,10 @@ public sealed class UserDto
         Assert.DoesNotContain("readonly FrozenDictionary<", result.GeneratedSource);
         Assert.DoesNotContain("using System.Collections.Frozen;", result.GeneratedSource);
         Assert.Contains(
-            "private static readonly Dictionary<(Type Source, Type Destination), Func<object, object>> _map =",
+            "internal static readonly Dictionary<(Type Source, Type Destination), Func<object, object>> Map =",
             result.GeneratedSource);
         Assert.Contains(
-            "private static readonly Dictionary<(Type Source, Type Destination), Func<object, object, object>> _mapInto =",
+            "internal static readonly Dictionary<(Type Source, Type Destination), Func<object, object, object>> MapInto =",
             result.GeneratedSource);
 
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
@@ -87,7 +87,7 @@ public sealed class UserDto
         Assert.NotNull(result.GeneratedSource);
         Assert.Contains("using System.Collections.Frozen;", result.GeneratedSource);
         Assert.Contains(
-            "private static readonly FrozenDictionary<(Type Source, Type Destination), Func<object, object>> _map =",
+            "internal static readonly FrozenDictionary<(Type Source, Type Destination), Func<object, object>> Map =",
             result.GeneratedSource);
     }
 }

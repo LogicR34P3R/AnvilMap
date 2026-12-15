@@ -60,7 +60,8 @@ internal sealed record PropertyMappingModel(
     bool UpdateInPlaceMayReplace = false,
     // Flattened-path prefixes that are nullable references, null-checked before reading the path.
     IReadOnlyList<string>? NullGuardedSourcePaths = null,
-    string? EnumToStringProjection = null)
+    string? EnumToStringProjection = null,
+    bool DestinationIsConstructorOnly = false)
 {
     public string NestedMethodName => CalledMethodName ?? "To" + DestinationType.SimpleName;
 

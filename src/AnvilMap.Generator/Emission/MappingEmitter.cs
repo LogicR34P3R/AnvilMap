@@ -38,7 +38,8 @@ internal static partial class MappingEmitter
             // No parameterless constructor + no matched constructor (see
             // MappingResolver.TryMatchConstructor) can't be built at all - skipped rather than
             // emitting code that won't compile.
-            if (!mapping.DestinationHasParameterlessConstructor &&
+            if (mapping.Factory is null &&
+                !mapping.DestinationHasParameterlessConstructor &&
                 mapping.ConstructorParameterProperties is null &&
                 !(mapping.DestinationIsAbstract && mapping.IsPolymorphic))
             {
@@ -46,7 +47,8 @@ internal static partial class MappingEmitter
                     Diagnostics.NoParameterlessConstructor,
                     Location.None,
                     mapping.Source.DisplayName,
-                    mapping.Destination.DisplayName));
+                    mapping.Destination.DisplayName,
+                    mapping.ConstructorMismatchReason ?? "it has no public constructor with parameters"));
                 continue;
             }
 
@@ -128,62 +130,23 @@ internal static partial class MappingEmitter
                         EmitMapping(writer, mapping, capabilities, report);
                     }
 
-                    // Projection fields have no initializer (see MappingEmitter.Projection.cs) and are
-                    // assigned below in one explicit static constructor instead, since an implicit one
-                    // can't carry an attribute - needed for the
-                    // [DynamicDependency]/[UnconditionalSuppressMessage] pair further down.
-                    var projectionFieldInitializers = new List<string>();
-
-                    // Destinations whose projection actually emits a trailing `{ Prop = value }` block
-                    // (not a pure Expression.New(ctor, args), e.g. a fully constructor-covered record)
-                    // - only those need Expression.Bind trim protection.
-                    var destinationTypesUsingBind = new HashSet<string>();
                     var projectionFieldNames = AssignProjectionFieldNames(validMappings);
                     var projectionGaps = new List<(MappingModel Root, ProjectionGap Gap)>();
+                    var unprojectable = FindUnprojectableMappings(validMappings);
+                    var projectionInitializers = new List<ProjectionInitializer>();
 
                     foreach (var mapping in validMappings)
                     {
-                        EmitProjection(writer, mapping, byPair, mappingsWithOrphanedNestedReference, projectionFieldNames, projectionFieldInitializers, projectionFields, destinationTypesUsingBind, capabilities.UseNullableReferenceTypes, gap => projectionGaps.Add((mapping, gap)));
+                        EmitProjection(writer, mapping, byPair, unprojectable, mappingsWithOrphanedNestedReference, projectionFieldNames, projectionInitializers, projectionFields, capabilities.UseNullableReferenceTypes, gap => projectionGaps.Add((mapping, gap)));
                     }
 
                     ReportProjectionGaps(projectionGaps, report);
 
-                    if (projectionFieldInitializers.Count > 0)
+                    EmitProjectionGroups(writer, projectionInitializers, capabilities.CanSuppressTrimWarnings);
+
+                    if (projectionInitializers.Any(i => i.Expression.Contains(ExpandReferencedProjectionsMethod)))
                     {
-                        // The C# compiler compiles a `new Dest { Prop = value }` object-initializer
-                        // inside an Expression<Func<...>> via Expression.Bind(MethodInfo, Expression),
-                        // which is [RequiresUnreferencedCode] and triggers IL2026 under trimming/AOT -
-                        // not something particular to this generator. Only attempted when the
-                        // consumer's compilation has these types (net6+, see
-                        // ConsumerCapabilities.CanSuppressTrimWarnings); older consumers can't run the
-                        // trim/AOT analyzer anyway, so there's nothing to suppress.
-                        if (capabilities.CanSuppressTrimWarnings && destinationTypesUsingBind.Count > 0)
-                        {
-                            // DynamicDependency is the actual guarantee (keeps the property regardless
-                            // of other reachability); UnconditionalSuppressMessage only silences the
-                            // warning - neither makes the other redundant.
-                            foreach (var destinationType in destinationTypesUsingBind)
-                            {
-                                writer.WriteLine($"[System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties, typeof({destinationType}))]");
-                            }
-
-                            writer.WriteLine("[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2026\", Justification = \"The [DynamicDependency] attributes above already guarantee every destination property Expression.Bind reflects over here is kept.\")]");
-                        }
-
-                        using (writer.Block($"static {typeNames.MappingsClass}()"))
-                        {
-                            foreach (var initializer in projectionFieldInitializers)
-                            {
-                                writer.WriteLine(initializer);
-                            }
-                        }
-
-                        writer.WriteLine();
-
-                        if (projectionFieldInitializers.Any(i => i.Contains(InlineReferencedProjectionMethod)))
-                        {
-                            EmitReferencedProjectionExpander(writer, typeNames.MappingsClass);
-                        }
+                        EmitReferencedProjectionExpander(writer, typeNames.MappingsClass);
                     }
 
                     EmitDispatchTables(writer, dispatchableMappings, projectionFields, capabilities);

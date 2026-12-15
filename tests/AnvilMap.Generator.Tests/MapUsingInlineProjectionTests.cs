@@ -358,4 +358,31 @@ public sealed class UserDto
             result.GeneratedSource);
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
     }
+
+    [Fact]
+    public void ConverterCreatingAnObjectWithAnInitializer_IsInlinedWithItsTypeQualifiedAndItsMembersLeftAlone()
+    {
+        var result = GeneratorTestHelper.Run(@"
+using AnvilMap;
+
+namespace Sample;
+
+public sealed class Span { public int From { get; set; } public int To { get; set; } }
+
+[MapTo(typeof(EventDto))]
+[MapUsing(typeof(EventDto), nameof(EventDto.Span), nameof(ToSpan), InlineInProjection = true)]
+public sealed class Event
+{
+    public int Start { get; set; }
+    public int End { get; set; }
+
+    public static Span ToSpan(Event source) => new Span { From = source.Start, To = source.End };
+}
+
+public sealed class EventDto { public Span Span { get; set; } = new(); }
+");
+
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+        Assert.Contains("Span = new global::Sample.Span { From = (source).Start, To = (source).End }", result.GeneratedSource);
+    }
 }

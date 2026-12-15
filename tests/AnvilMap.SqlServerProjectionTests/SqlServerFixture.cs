@@ -20,6 +20,8 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
     public DbContextOptions<CustomerDbContext> Customers { get; private set; } = null!;
 
+    public DbContextOptions<TreeDbContext> Trees { get; private set; } = null!;
+
     public async Task InitializeAsync()
     {
         if (SqlServerAvailability.SkipReason is not null)
@@ -40,6 +42,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
         Polymorphic = new DbContextOptionsBuilder<TestDbContext>().UseSqlServer(Database("AnvilMapPolymorphic")).Options;
         Customers = new DbContextOptionsBuilder<CustomerDbContext>().UseSqlServer(Database("AnvilMapCustomers")).Options;
+        Trees = new DbContextOptionsBuilder<TreeDbContext>().UseSqlServer(Database("AnvilMapTrees")).Options;
 
         await using (var db = new TestDbContext(Polymorphic))
         {
@@ -53,6 +56,12 @@ public sealed class SqlServerFixture : IAsyncLifetime
             await db.Database.EnsureDeletedAsync();
             await db.Database.EnsureCreatedAsync();
             SeedCustomers(db);
+        }
+
+        await using (var db = new TreeDbContext(Trees))
+        {
+            await db.Database.EnsureDeletedAsync();
+            await db.Database.EnsureCreatedAsync();
         }
     }
 

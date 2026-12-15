@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace AnvilMap.Generator;
 
@@ -12,7 +13,8 @@ internal static partial class MappingEmitter
         var nullable = capabilities.UseNullableReferenceTypes ? "?" : "";
         var nullValue = capabilities.UseNullableReferenceTypes ? "null!" : "null";
 
-        writer.WriteLine($"private static readonly {dictionary}<(Type Source, Type Destination), Func<object, object, object>> _mapWithContext =");
+        var tables = writer.Block("private static class ContextDispatchTables");
+        writer.WriteLine($"internal static readonly {dictionary}<(Type Source, Type Destination), Func<object, object, object>> MapWithContext =");
         using (writer.Indent())
         {
             writer.WriteLine("new Dictionary<(Type, Type), Func<object, object, object>>");
@@ -28,7 +30,7 @@ internal static partial class MappingEmitter
 
                     if (mapping.Includes is { Count: > 0 } includes)
                     {
-                        foreach (var include in includes)
+                        foreach (var include in includes.Where(i => i.Predicate is null))
                         {
                             writer.WriteLine($"[(typeof({include.DerivedSource.FullyQualifiedName}), typeof({destination}))] = (s, c) => (({source})s).{mapping.MethodName}({context}),");
                         }
@@ -39,7 +41,7 @@ internal static partial class MappingEmitter
 
         writer.WriteLine();
 
-        writer.WriteLine($"private static readonly {dictionary}<(Type Source, Type Destination), Func<object, object, object, object>> _mapIntoWithContext =");
+        writer.WriteLine($"internal static readonly {dictionary}<(Type Source, Type Destination), Func<object, object, object, object>> MapIntoWithContext =");
         using (writer.Indent())
         {
             writer.WriteLine("new Dictionary<(Type, Type), Func<object, object, object, object>>");
@@ -60,6 +62,7 @@ internal static partial class MappingEmitter
             }
         }
 
+        tables.Dispose();
         writer.WriteLine();
 
         writer.WriteLine("private static Exception ContextMismatch(object context, Type expected, Type source, Type destination)");
@@ -75,7 +78,7 @@ internal static partial class MappingEmitter
         writer.WriteLine($"public static bool {GeneratorConstants.TryMapWithContextMethod}(object source, Type destinationType, object context, out object{nullable} result)");
         using (writer.Block())
         {
-            writer.WriteLine("if (_mapWithContext.TryGetValue((source.GetType(), destinationType), out var mapper))");
+            writer.WriteLine("if (ContextDispatchTables.MapWithContext.TryGetValue((source.GetType(), destinationType), out var mapper))");
             using (writer.Block())
             {
                 writer.WriteLine("result = mapper(source, context);");
@@ -94,7 +97,7 @@ internal static partial class MappingEmitter
         writer.WriteLine($"public static bool {GeneratorConstants.TryMapIntoWithContextMethod}(object source, object destination, object context, out object{nullable} result)");
         using (writer.Block())
         {
-            writer.WriteLine("if (_mapIntoWithContext.TryGetValue((source.GetType(), destination.GetType()), out var mapper))");
+            writer.WriteLine("if (ContextDispatchTables.MapIntoWithContext.TryGetValue((source.GetType(), destination.GetType()), out var mapper))");
             using (writer.Block())
             {
                 writer.WriteLine("result = mapper(source, destination, context);");

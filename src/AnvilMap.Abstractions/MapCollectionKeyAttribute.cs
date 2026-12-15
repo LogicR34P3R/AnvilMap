@@ -17,7 +17,8 @@ namespace AnvilMap;
 /// The element pair needs its own mapping with a two-argument overload, and the destination
 /// collection's declared type must support <c>Add</c> and <c>Remove</c> (e.g. <c>List&lt;T&gt;</c>,
 /// <c>ICollection&lt;T&gt;</c>, <c>HashSet&lt;T&gt;</c>; not arrays or <c>ImmutableArray&lt;T&gt;</c>).
-/// A <see langword="null"/> source collection leaves the destination collection untouched; a
+/// A <see langword="null"/> source collection leaves the destination collection untouched, unless
+/// <see cref="OnNullSource"/> says to treat it as empty; a
 /// <see langword="null"/> destination collection is replaced with a newly mapped one. Has no
 /// effect on SQL projections, which always construct new instances.
 ///
@@ -97,4 +98,53 @@ public sealed class MapCollectionKeyAttribute : Attribute
     /// <see cref="UnmatchedItemBehavior.Remove"/> by default.
     /// </summary>
     public UnmatchedItemBehavior OnUnmatched { get; set; }
+
+    /// <summary>
+    /// What happens when the source collection is <see langword="null"/>.
+    /// <see cref="NullSourceBehavior.LeaveUnchanged"/> by default.
+    /// </summary>
+    public NullSourceBehavior OnNullSource { get; set; }
+
+    /// <summary>
+    /// What happens when several existing destination items have the same key.
+    /// <see cref="DuplicateKeyBehavior.Throw"/> by default. Has no effect with
+    /// <see cref="MatchUsing"/>, which always matches in collection order.
+    /// </summary>
+    public DuplicateKeyBehavior DuplicateKeys { get; set; }
+
+    /// <summary>
+    /// The name of a <see cref="MatchPool{TKey, TItem}"/> property or field on the mapping's
+    /// context, keyed by the destination key, that existing items are taken from instead of from
+    /// this collection alone. A source item that isn't new (see <see cref="IsNew"/>) updates the
+    /// item taken from the pool, wherever it was before, and an unknown key throws
+    /// <see cref="InvalidOperationException"/>. Needs a single key property and a <c>Context</c>,
+    /// and implies <see cref="Rebuild"/>; <see cref="OnUnmatched"/> doesn't apply.
+    /// </summary>
+    public string? Pool { get; set; }
+
+    /// <summary>
+    /// With <see cref="Pool"/>: the name of a <c>static bool</c> method taking the source element
+    /// (optionally with the context) that returns <see langword="true"/> for an item to create
+    /// rather than look up. Without it, an item whose key is the key type's default (e.g. 0) is new.
+    /// </summary>
+    public string? IsNew { get; set; }
+
+    /// <summary>
+    /// Clear the destination collection and re-add the items in source order, instead of keeping
+    /// matched items where they are and appending new ones. Unmatched items kept by
+    /// <see cref="UnmatchedItemBehavior.Keep"/> go after them.
+    /// </summary>
+    public bool Rebuild { get; set; }
+
+    /// <summary>
+    /// A property on the destination element that is set to the object owning the collection.
+    /// Implies <see cref="Rebuild"/>.
+    /// </summary>
+    public string? ParentProperty { get; set; }
+
+    /// <summary>
+    /// An <see cref="int"/> property on the destination element that is set to the item's
+    /// 0-based position. Implies <see cref="Rebuild"/>.
+    /// </summary>
+    public string? OrderProperty { get; set; }
 }

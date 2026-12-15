@@ -8,7 +8,7 @@
 
     <IsPackable>true</IsPackable>
     <PackageId>AnvilMap.Abstractions</PackageId>
-    <Description>Attributes ([MapTo], [MapFrom], [MapBetween], [MapProperty], [MapIgnore], [MapIgnoreProperty], [MapCondition], [MapUsing], [MapDefault], [MapInclude], [MapCollectionKey]) and the IMapper interface consumed by AnvilMap-generated code. Reference this package directly only if you need the attribute/IMapper types without the source generator itself (e.g. a shared contracts assembly); most consumers should reference AnvilMap.Generator instead, which pulls this in automatically.</Description>
+    <Description>Attributes ([MapTo], [MapFrom], [MapBetween], [MapProperty], [MapIgnore], [MapIgnoreProperty], [MapCondition], [MapUsing], [MapDefault], [MapInclude], [MapCollectionKey], [MapFactory], [MapIncludeWhen]), the MatchPool type and the IMapper interface consumed by AnvilMap-generated code. Reference this package directly only if you need the attribute/IMapper types without the source generator itself (e.g. a shared contracts assembly); most consumers should reference AnvilMap.Generator instead, which pulls this in automatically.</Description>
     <PackageTags>mapping;object-mapping;source-generator;dto;mapper</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

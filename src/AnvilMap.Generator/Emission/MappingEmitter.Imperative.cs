@@ -46,6 +46,12 @@ internal static partial class MappingEmitter
             return;
         }
 
+        if (mapping.Factory is not null)
+        {
+            EmitFactoryMapping(writer, mapping, source, destination, methodName, oneArgSummary, useNullableReferenceTypes, report);
+            return;
+        }
+
         if (mapping.ConstructorParameterProperties is { Count: > 0 } constructorProperties)
         {
             EmitConstructorBasedMapping(writer, mapping, constructorProperties, source, destination, methodName, capabilities, report);
@@ -129,6 +135,38 @@ internal static partial class MappingEmitter
 
         writer.WriteLine();
     }
+
+    private static void EmitFactoryMapping(
+        CodeWriter writer,
+        MappingModel mapping,
+        string source,
+        string destination,
+        string methodName,
+        string oneArgSummary,
+        bool useNullableReferenceTypes,
+        System.Action<Diagnostic>? report)
+    {
+        report?.Invoke(Diagnostic.Create(
+            Diagnostics.TwoArgMapperOmittedInitOnly,
+            Location.None,
+            mapping.Source.DisplayName,
+            mapping.Destination.DisplayName,
+            methodName));
+
+        writer.Summary(oneArgSummary);
+        writer.WriteLine($"public static {destination} {methodName}(this {source} source{ContextParameter(mapping)})");
+        using (writer.Block())
+        {
+            writer.WriteLine($"var destination = {FactoryCall(mapping)};");
+            EmitAssignments(writer, mapping.Properties, useNullableReferenceTypes);
+            writer.WriteLine("return destination;");
+        }
+
+        writer.WriteLine();
+    }
+
+    private static string FactoryCall(MappingModel mapping)
+        => $"{mapping.Factory!.MethodHost.FullyQualifiedName}.{mapping.Factory.MethodName}(source{(mapping.Factory.AcceptsContext ? ", context" : "")})";
 
     private static (string OneArg, string TwoArg) BuildMappingSummaries(MappingModel mapping)
     {
@@ -261,7 +299,7 @@ internal static partial class MappingEmitter
 
         var baseMethodName = $"{methodName}Base";
         var baseContext = mapping.Context is null ? "" : "context";
-        var noInclude = $"throw new global::System.InvalidOperationException(\"No [MapInclude] on the mapping from '{EscapeString(mapping.Source.DisplayName)}' to '{EscapeString(mapping.Destination.DisplayName)}' covers '\" + source.GetType() + \"'.\")";
+        var noInclude = $"throw new global::System.InvalidOperationException(\"No {(includes.Any(i => i.Predicate is not null) ? "[MapInclude] or [MapIncludeWhen]" : "[MapInclude]")} on the mapping from '{EscapeString(mapping.Source.DisplayName)}' to '{EscapeString(mapping.Destination.DisplayName)}' covers '\" + source.GetType() + \"'.\")";
 
         writer.Summary(oneArgSummary);
         writer.WriteLine($"public static {destination} {methodName}(this {source} source{ContextParameter(mapping)})");
@@ -272,7 +310,9 @@ internal static partial class MappingEmitter
             {
                 foreach (var include in includes)
                 {
-                    writer.WriteLine($"{include.DerivedSource.FullyQualifiedName} d => d.{include.MethodName}({(include.PassContext ? "context" : "")}),");
+                    writer.WriteLine(include.Predicate is { } predicate
+                        ? $"_ when {predicate.Call("source")} => source.{include.MethodName}({(include.PassContext ? "context" : "")}),"
+                        : $"{include.DerivedSource.FullyQualifiedName} d => d.{include.MethodName}({(include.PassContext ? "context" : "")}),");
                 }
 
                 writer.WriteLine(mapping.DestinationIsAbstract
@@ -325,7 +365,9 @@ internal static partial class MappingEmitter
                     var exactType = include.DerivedIsPolymorphic ? "" : $" && destination.GetType() == typeof({derivedDestination})";
                     var context = include.PassContext ? ", context" : "";
 
-                    writer.WriteLine($"case {derivedSource} source{i}:");
+                    writer.WriteLine(include.Predicate is { } predicate
+                        ? $"case var source{i} when {predicate.Call($"source{i}")}:"
+                        : $"case {derivedSource} source{i}:");
                     using (writer.Indent())
                     {
                         writer.WriteLine($"if (destination is {derivedDestination} destination{i}{exactType})");
@@ -385,7 +427,12 @@ internal static partial class MappingEmitter
         string construction;
         List<PropertyMappingModel> remainingProperties;
 
-        if (mapping.ConstructorParameterProperties is { Count: > 0 } constructorProperties)
+        if (mapping.Factory is not null)
+        {
+            construction = FactoryCall(mapping);
+            remainingProperties = mapping.Properties.ToList();
+        }
+        else if (mapping.ConstructorParameterProperties is { Count: > 0 } constructorProperties)
         {
             (construction, remainingProperties) = BuildConstructorBasedConstruction(
                 mapping, constructorProperties, destination, useNullableReferenceTypes, report);

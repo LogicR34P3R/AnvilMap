@@ -208,7 +208,7 @@ internal static partial class MappingResolver
                         : symbol.ContainingType is { } containingType
                             ? $"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{symbol.Name}"
                             : symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    return SyntaxFactory.ParseExpression(qualified).WithTriviaFrom(node);
+                    return (symbol is INamedTypeSymbol ? SyntaxFactory.ParseTypeName(qualified) : SyntaxFactory.ParseExpression(qualified)).WithTriviaFrom(node);
             }
         }
 
@@ -220,6 +220,8 @@ internal static partial class MappingResolver
                 MemberBindingExpressionSyntax memberBinding => memberBinding.Name == node,
                 NameColonSyntax nameColon => nameColon.Name == node,
                 NameEqualsSyntax nameEquals => nameEquals.Name == node,
+                AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax initializer } assignment =>
+                    assignment.Left == node && initializer.IsKind(SyntaxKind.ObjectInitializerExpression),
                 _ => false
             };
 

@@ -14,18 +14,32 @@ internal static partial class MappingEmitter
         CodeWriter writer,
         MappingModel mapping,
         Dictionary<(string Source, string Destination), MappingModel> byPair,
+        IReadOnlyDictionary<(string Source, string Destination), string> unprojectable,
         HashSet<(string Source, string Destination)> mappingsWithOrphanedNestedReference,
         IReadOnlyDictionary<(string Source, string Destination), string> projectionFieldNames,
-        List<string> projectionFieldInitializers,
+        List<ProjectionInitializer> initializers,
         List<ProjectionField> projectionFields,
-        HashSet<string> destinationTypesUsingBind,
         bool useNullableReferenceTypes,
         System.Action<ProjectionGap>? report)
     {
+        if (unprojectable.TryGetValue((mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName), out var unprojectableReason))
+        {
+            report?.Invoke(new ProjectionGap(
+                mapping,
+                null,
+                mapping.Factory is not { ProjectionTemplate: null } && unprojectableReason.StartsWith("required property ", System.StringComparison.Ordinal)
+                    ? Diagnostics.RequiredPropertyNotProjectable
+                    : Diagnostics.ProjectionNotGenerated,
+                new object[] { mapping.Source.DisplayName, mapping.Destination.DisplayName, unprojectableReason },
+                unprojectableReason));
+            return;
+        }
+
         // `visiting` guards against infinite recursion on a cyclic mapping graph; hitting an
         // already-visiting pair aborts the whole projection rather than truncating it.
         var visiting = new HashSet<(string, string)>();
-        var body = BuildProjectionInitializer(mapping, byPair, "source", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
+        var bindTypes = new HashSet<string>();
+        var body = BuildProjectionInitializer(mapping, byPair, unprojectable, "source", visiting, bindTypes, useNullableReferenceTypes, report);
 
         if (body is null)
         {
@@ -59,10 +73,17 @@ internal static partial class MappingEmitter
         var destination = mapping.Destination.FullyQualifiedName;
         var fieldName = projectionFieldNames[(source, destination)];
 
-        // No inline initializer - assigned in Emit()'s shared explicit static constructor
-        // instead, since an implicit one can't carry the trim-suppression attributes it needs.
-        writer.WriteLine($"public static readonly Expression<Func<{source}, {destination}>> {fieldName};");
+        var group = ProjectionGroupName(initializers.Count / ProjectionsPerGroup);
+        writer.WriteLine($"public static readonly Expression<Func<{source}, {destination}>> {fieldName} = {group}.{fieldName};");
         writer.WriteLine();
+
+        initializers.Add(new ProjectionInitializer(
+            fieldName,
+            $"Expression<Func<{source}, {destination}>>",
+            body.Contains(InlineReferencedProjectionMethod)
+                ? $"{ExpandReferencedProjectionsMethod}<{source}, {destination}>(source => {body})"
+                : $"source => {body}",
+            bindTypes));
 
         writer.Summary($"Projects a queryable of <c>{CodeWriter.Escape(mapping.Source.DisplayName)}</c> to " +
             $"<c>{CodeWriter.Escape(mapping.Destination.DisplayName)}</c>, translatable by the query provider (e.g. EF Core).");
@@ -74,10 +95,52 @@ internal static partial class MappingEmitter
 
         writer.WriteLine();
 
-        projectionFieldInitializers.Add(body.Contains(InlineReferencedProjectionMethod)
-            ? $"{fieldName} = {ExpandReferencedProjectionsMethod}<{source}, {destination}>(source => {body});"
-            : $"{fieldName} = source => {body};");
         projectionFields.Add(new ProjectionField(source, destination, fieldName));
+    }
+
+    private const int ProjectionsPerGroup = 50;
+
+    private static string ProjectionGroupName(int index) => $"ProjectionGroup{index}";
+
+    private static void EmitProjectionGroups(CodeWriter writer, IReadOnlyList<ProjectionInitializer> initializers, bool canSuppressTrimWarnings)
+    {
+        for (var start = 0; start < initializers.Count; start += ProjectionsPerGroup)
+        {
+            var group = initializers.Skip(start).Take(ProjectionsPerGroup).ToList();
+            var className = ProjectionGroupName(start / ProjectionsPerGroup);
+
+            using (writer.Block($"private static class {className}"))
+            {
+                foreach (var initializer in group)
+                {
+                    writer.WriteLine($"internal static readonly {initializer.FieldType} {initializer.FieldName};");
+                }
+
+                writer.WriteLine();
+
+                var bindTypes = group.SelectMany(i => i.BindTypes).Distinct().ToList();
+
+                if (canSuppressTrimWarnings && bindTypes.Count > 0)
+                {
+                    foreach (var bindType in bindTypes)
+                    {
+                        writer.WriteLine($"[System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties, typeof({bindType}))]");
+                    }
+
+                    writer.WriteLine("[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2026\", Justification = \"The [DynamicDependency] attributes above already guarantee every destination property Expression.Bind reflects over here is kept.\")]");
+                }
+
+                using (writer.Block($"static {className}()"))
+                {
+                    foreach (var initializer in group)
+                    {
+                        writer.WriteLine($"{initializer.FieldName} = {initializer.Expression};");
+                    }
+                }
+            }
+
+            writer.WriteLine();
+        }
     }
 
     private static Dictionary<(string Source, string Destination), string> AssignProjectionFieldNames(
@@ -146,6 +209,7 @@ internal static partial class MappingEmitter
     private static string? BuildProjectionInitializer(
         MappingModel mapping,
         Dictionary<(string Source, string Destination), MappingModel> byPair,
+        IReadOnlyDictionary<(string Source, string Destination), string> unprojectable,
         string sourceExpr,
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
@@ -156,7 +220,7 @@ internal static partial class MappingEmitter
 
         if (mapping.Includes is { Count: > 0 } includes)
         {
-            return BuildPolymorphicProjection(mapping, includes, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
+            return BuildPolymorphicProjection(mapping, includes, byPair, unprojectable, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
         }
 
         if (!visiting.Add(pairKey))
@@ -176,60 +240,9 @@ internal static partial class MappingEmitter
 
         foreach (var property in mapping.Properties)
         {
-            // A [MapCondition] method can't be called in an expression tree; unless its body was
-            // inlined (IncludeInProjection), the property is dropped (AM005) and never selected.
-            if (property is { ConditionMethodName: not null, InlinedConditionProjectionTemplate: null })
+            if (StaticPropertyGap(mapping, property, unprojectable) is { } gap)
             {
-                report?.Invoke(PropertyGap(
-                    mapping,
-                    property,
-                    Diagnostics.ConditionalPropertyExcludedFromProjection,
-                    "it has a [MapCondition] without IncludeInProjection = true"));
-                continue;
-            }
-
-            if (property is { Kind: PropertyMappingKind.EnumConversion, EnumConversion: EnumConversionKind.ToString, EnumToStringProjection: null })
-            {
-                report?.Invoke(PropertyGap(
-                    mapping,
-                    property,
-                    Diagnostics.EnumToStringExcludedFromProjection,
-                    "it converts a [Flags] enum, or one whose members share a value, to string, which a projection can't reproduce"));
-                continue;
-            }
-
-            if (property.ReferencedMapping is { ProjectionField: null })
-            {
-                var referencedClass = property.ReferencedMapping.MappingsClass.Replace("global::", "");
-                report?.Invoke(PropertyGap(
-                    mapping,
-                    property,
-                    Diagnostics.ReferencedMappingExcludedFromProjection,
-                    $"it uses a mapping from a referenced project ('{referencedClass}') that has no SQL projection",
-                    referencedClass));
-                continue;
-            }
-
-            if (property is { Kind: PropertyMappingKind.Converted, ConverterAcceptsContext: true, ProjectionConverterMethodName: null })
-            {
-                report?.Invoke(PropertyGap(
-                    mapping,
-                    property,
-                    Diagnostics.ContextConverterExcludedFromProjection,
-                    "its [MapUsing] converter takes the mapping context, which a projection has no value for"));
-                continue;
-            }
-
-            // Same treatment - ImmutableArray/ObservableCollection materialization isn't
-            // confirmed translatable by SQL query providers (AM023), unlike List/Array/HashSet.
-            if (property is { Kind: PropertyMappingKind.Enumerable, DestinationCollectionShape: CollectionShape.ImmutableArray or CollectionShape.ObservableCollection })
-            {
-                report?.Invoke(PropertyGap(
-                    mapping,
-                    property,
-                    Diagnostics.CollectionShapeExcludedFromProjection,
-                    $"it materializes into '{property.DestinationType.DisplayName}', which isn't confirmed translatable by SQL query providers",
-                    property.DestinationType.DisplayName));
+                report?.Invoke(gap);
                 continue;
             }
 
@@ -242,11 +255,11 @@ internal static partial class MappingEmitter
                     NullGuarded(
                         property,
                         $"{sourceExpr}.{property.SourcePropertyName}",
-                        BuildNestedProjection(property, byPair, $"{sourceExpr}.{property.SourcePropertyName}", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
+                        BuildNestedProjection(property, byPair, unprojectable, $"{sourceExpr}.{property.SourcePropertyName}", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
                         useNullableReferenceTypes),
 
                 PropertyMappingKind.Enumerable =>
-                    BuildEnumerableProjection(property, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
+                    BuildEnumerableProjection(property, byPair, unprojectable, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report),
 
                 // Splice the converter's body in place of a call when eligible for inlining.
                 PropertyMappingKind.Converted =>
@@ -318,6 +331,11 @@ internal static partial class MappingEmitter
             destinationTypesUsingBind.Add(mapping.Destination.FullyQualifiedName);
         }
 
+        if (mapping.Factory is not null)
+        {
+            return BuildFactoryProjection(mapping, mapping.Factory, sourceExpr, assignments, destinationTypesUsingBind);
+        }
+
         if (constructorSet is null)
         {
             return $"new {mapping.Destination.FullyQualifiedName} {{ {string.Join(", ", assignments)} }}";
@@ -339,6 +357,40 @@ internal static partial class MappingEmitter
         return assignments.Count > 0 ? $"{constructorCall} {{ {string.Join(", ", assignments)} }}" : constructorCall;
     }
 
+    private static string? BuildFactoryProjection(
+        MappingModel mapping,
+        FactoryModel factory,
+        string sourceExpr,
+        List<string> assignments,
+        HashSet<string> destinationTypesUsingBind)
+    {
+        if (factory.ProjectionTemplate is null)
+        {
+            return null;
+        }
+
+        var created = factory.ProjectionTemplate.Replace(MappingResolver.InlineConverterSourcePlaceholder, $"({sourceExpr})");
+
+        if (factory.ProjectionTemplateHasInitializer)
+        {
+            destinationTypesUsingBind.Add(mapping.Destination.FullyQualifiedName);
+        }
+
+        if (assignments.Count == 0)
+        {
+            return created;
+        }
+
+        if (!factory.ProjectionTemplateHasInitializer)
+        {
+            return $"{created} {{ {string.Join(", ", assignments)} }}";
+        }
+
+        var beforeClose = created.Substring(0, created.LastIndexOf('}')).TrimEnd();
+        var separator = beforeClose.EndsWith("{") ? " " : ", ";
+        return $"{beforeClose}{separator}{string.Join(", ", assignments)} }}";
+    }
+
     private static string? NullGuarded(PropertyMappingModel property, string sourceValue, string? projection, bool useNullableReferenceTypes)
         => projection is null || !property.SourceIsNullable
             ? projection
@@ -351,6 +403,7 @@ internal static partial class MappingEmitter
         MappingModel mapping,
         IReadOnlyList<PolymorphicIncludeModel> includes,
         Dictionary<(string Source, string Destination), MappingModel> byPair,
+        IReadOnlyDictionary<(string Source, string Destination), string> unprojectable,
         string sourceExpr,
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
@@ -369,9 +422,17 @@ internal static partial class MappingEmitter
         foreach (var include in includes)
         {
             var derivedSource = include.DerivedSource.FullyQualifiedName;
+            var predicateTemplate = include.Predicate?.ProjectionTemplate;
 
+            if (include.Predicate is not null && predicateTemplate is null)
+            {
+                visiting.Remove(pairKey);
+                return null;
+            }
+
+            var armSource = predicateTemplate is null ? $"(({derivedSource}){sourceExpr})" : sourceExpr;
             var armBody = byPair.TryGetValue((derivedSource, include.DerivedDestination.FullyQualifiedName), out var derivedMapping)
-                ? BuildProjectionInitializer(derivedMapping, byPair, $"(({derivedSource}){sourceExpr})", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report)
+                ? BuildProjectionInitializer(derivedMapping, byPair, unprojectable, armSource, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report)
                 : null;
 
             if (armBody is null)
@@ -380,14 +441,18 @@ internal static partial class MappingEmitter
                 return null;
             }
 
-            arms.Add(($"{sourceExpr} is {derivedSource}", $"({mapping.Destination.FullyQualifiedName})({armBody})"));
+            var test = predicateTemplate is null
+                ? $"{sourceExpr} is {derivedSource}"
+                : $"({predicateTemplate.Replace(MappingResolver.InlineConverterSourcePlaceholder, $"({sourceExpr})")})";
+
+            arms.Add((test, $"({mapping.Destination.FullyQualifiedName})({armBody})"));
         }
 
         visiting.Remove(pairKey);
 
         var fallback = mapping.DestinationIsAbstract
             ? $"default({mapping.Destination.FullyQualifiedName}){(useNullableReferenceTypes ? "!" : "")}"
-            : BuildProjectionInitializer(mapping with { Includes = null }, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
+            : BuildProjectionInitializer(mapping with { Includes = null }, byPair, unprojectable, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
 
         if (fallback is null)
         {
@@ -407,6 +472,7 @@ internal static partial class MappingEmitter
     private static string? BuildNestedProjection(
         PropertyMappingModel property,
         Dictionary<(string Source, string Destination), MappingModel> byPair,
+        IReadOnlyDictionary<(string Source, string Destination), string> unprojectable,
         string sourceExpr,
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
@@ -423,12 +489,13 @@ internal static partial class MappingEmitter
             return null;
         }
 
-        return BuildProjectionInitializer(nested, byPair, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
+        return BuildProjectionInitializer(nested, byPair, unprojectable, sourceExpr, visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
     }
 
     private static string? BuildEnumerableProjection(
         PropertyMappingModel property,
         Dictionary<(string Source, string Destination), MappingModel> byPair,
+        IReadOnlyDictionary<(string Source, string Destination), string> unprojectable,
         string outerSourceExpr,
         HashSet<(string, string)> visiting,
         HashSet<string> destinationTypesUsingBind,
@@ -462,7 +529,7 @@ internal static partial class MappingEmitter
             return null;
         }
 
-        var elementInitializer = BuildProjectionInitializer(elementMapping, byPair, "x", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
+        var elementInitializer = BuildProjectionInitializer(elementMapping, byPair, unprojectable, "x", visiting, destinationTypesUsingBind, useNullableReferenceTypes, report);
 
         if (elementInitializer is null)
         {
@@ -478,6 +545,149 @@ internal static partial class MappingEmitter
     private static string ReferencedProjectionCall(ReferencedMapping referenced, string field, string sourceExpr)
         => $"{InlineReferencedProjectionMethod}({referenced.MappingsClass}.{field}, {sourceExpr})";
 
+
+    private static ProjectionGap? StaticPropertyGap(
+        MappingModel mapping,
+        PropertyMappingModel property,
+        IReadOnlyDictionary<(string Source, string Destination), string> unprojectable)
+    {
+        if (property is { ConditionMethodName: not null, InlinedConditionProjectionTemplate: null })
+        {
+            return PropertyGap(
+                mapping,
+                property,
+                Diagnostics.ConditionalPropertyExcludedFromProjection,
+                "it has a [MapCondition] without IncludeInProjection = true");
+        }
+
+        if (property is { Kind: PropertyMappingKind.EnumConversion, EnumConversion: EnumConversionKind.ToString, EnumToStringProjection: null })
+        {
+            return PropertyGap(
+                mapping,
+                property,
+                Diagnostics.EnumToStringExcludedFromProjection,
+                "it converts a [Flags] enum, or one whose members share a value, to string, which a projection can't reproduce");
+        }
+
+        if (property.ReferencedMapping is { ProjectionField: null })
+        {
+            var referencedClass = property.ReferencedMapping.MappingsClass.Replace("global::", "");
+            return PropertyGap(
+                mapping,
+                property,
+                Diagnostics.ReferencedMappingExcludedFromProjection,
+                $"it uses a mapping from a referenced project ('{referencedClass}') that has no SQL projection",
+                referencedClass);
+        }
+
+        if (property is { Kind: PropertyMappingKind.Converted, ConverterAcceptsContext: true, ProjectionConverterMethodName: null })
+        {
+            return PropertyGap(
+                mapping,
+                property,
+                Diagnostics.ContextConverterExcludedFromProjection,
+                "its [MapUsing] converter takes the mapping context, which a projection has no value for");
+        }
+
+        if (property is { Kind: PropertyMappingKind.Enumerable, DestinationCollectionShape: CollectionShape.ImmutableArray or CollectionShape.ObservableCollection })
+        {
+            return PropertyGap(
+                mapping,
+                property,
+                Diagnostics.CollectionShapeExcludedFromProjection,
+                $"it materializes into '{property.DestinationType.DisplayName}', which isn't confirmed translatable by SQL query providers",
+                property.DestinationType.DisplayName);
+        }
+
+        if (property.ReferencedMapping is null &&
+            CalledPair(property) is { } called &&
+            unprojectable.ContainsKey(called))
+        {
+            var calledName = $"{called.Source.Replace("global::", "")}' -> '{called.Destination.Replace("global::", "")}";
+            return PropertyGap(
+                mapping,
+                property,
+                Diagnostics.CalledMappingHasNoProjection,
+                $"its mapping '{calledName}' has no SQL projection",
+                called.Source.Replace("global::", ""),
+                called.Destination.Replace("global::", ""));
+        }
+
+        return null;
+    }
+
+    private static (string Source, string Destination)? CalledPair(PropertyMappingModel property)
+        => property.Kind switch
+        {
+            PropertyMappingKind.Nested => (property.SourceType.FullyQualifiedName, property.DestinationType.FullyQualifiedName),
+            PropertyMappingKind.Enumerable when property.ElementSourceType is { } elementSource && property.ElementDestinationType is { } elementDestination
+                && elementSource.FullyQualifiedName != elementDestination.FullyQualifiedName =>
+                (elementSource.FullyQualifiedName, elementDestination.FullyQualifiedName),
+            _ => null
+        };
+
+    private static Dictionary<(string Source, string Destination), string> FindUnprojectableMappings(IReadOnlyCollection<MappingModel> mappings)
+    {
+        var unprojectable = new Dictionary<(string Source, string Destination), string>();
+        bool changed;
+
+        do
+        {
+            changed = false;
+
+            foreach (var mapping in mappings)
+            {
+                var pair = (mapping.Source.FullyQualifiedName, mapping.Destination.FullyQualifiedName);
+
+                if (unprojectable.ContainsKey(pair))
+                {
+                    continue;
+                }
+
+                if (UnprojectableReason(mapping, unprojectable) is { } reason)
+                {
+                    unprojectable[pair] = reason;
+                    changed = true;
+                }
+            }
+        }
+        while (changed);
+
+        return unprojectable;
+    }
+
+    private static string? UnprojectableReason(
+        MappingModel mapping,
+        IReadOnlyDictionary<(string Source, string Destination), string> unprojectable)
+    {
+        if (mapping.Factory is { ProjectionTemplate: null } factory)
+        {
+            return factory.ProjectionFailureReason ?? "it's built by a [MapFactory] method that can't be inlined";
+        }
+
+        foreach (var property in mapping.Properties)
+        {
+            if (property.DestinationIsRequired && StaticPropertyGap(mapping, property, unprojectable) is { } gap)
+            {
+                return $"required property '{property.DestinationPropertyName}' can't be set in a projection, because {gap.Reason}";
+            }
+        }
+
+        foreach (var include in mapping.Includes ?? System.Array.Empty<PolymorphicIncludeModel>())
+        {
+            if (include.Predicate is { ProjectionTemplate: null } predicate)
+            {
+                return predicate.ProjectionFailureReason;
+            }
+
+            if (unprojectable.ContainsKey((include.DerivedSource.FullyQualifiedName, include.DerivedDestination.FullyQualifiedName)))
+            {
+                return $"its [MapInclude] mapping '{include.DerivedSource.DisplayName}' -> '{include.DerivedDestination.DisplayName}' has no SQL projection";
+            }
+        }
+
+        return null;
+    }
     private static ProjectionGap PropertyGap(
         MappingModel mapping,
         PropertyMappingModel property,

@@ -3363,11 +3363,8 @@ public sealed class UserDto
     }
 
     [Fact]
-    public void Projection_FieldHasNoInlineInitializer_AssignedInSuppressedStaticConstructor()
+    public void Projection_FieldIsReadFromItsGroup_WhoseStaticConstructorCarriesTheTrimAttributes()
     {
-        // A field-initializer-only static constructor is implicit and can't carry an attribute -
-        // the field must be declared bare and assigned in an explicit static constructor instead,
-        // so [UnconditionalSuppressMessage] can be attached to it.
         var result = GeneratorTestHelper.Run(@"
 using AnvilMap;
 
@@ -3389,12 +3386,14 @@ public sealed class UserDto
         var source = result.GeneratedSource!;
 
         Assert.Contains(
-            "public static readonly Expression<Func<global::Sample.User, global::Sample.UserDto>> UserToUserDtoProjection;",
+            "public static readonly Expression<Func<global::Sample.User, global::Sample.UserDto>> UserToUserDtoProjection = ProjectionGroup0.UserToUserDtoProjection;",
             source);
         Assert.Contains(
-            "[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2026\"",
-            source);
-        Assert.Contains("static GeneratedMappings_AnvilMap_Generator_Tests_Target()", source);
+            "[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2026\", Justification = \"The [DynamicDependency] attributes above already guarantee every destination property Expression.Bind reflects over here is kept.\")]" + Environment.NewLine +
+            "            static ProjectionGroup0()",
+            source.Replace("\r\n", Environment.NewLine));
+        Assert.Contains("internal static readonly Expression<Func<global::Sample.User, global::Sample.UserDto>> UserToUserDtoProjection;", source);
+        Assert.DoesNotContain("static GeneratedMappings_AnvilMap_Generator_Tests_Target()", source);
         Assert.Contains(
             "UserToUserDtoProjection = source => new global::Sample.UserDto { Id = source.Id };",
             source);
@@ -3402,10 +3401,8 @@ public sealed class UserDto
     }
 
     [Fact]
-    public void Projection_MultipleMappings_AllAssignedInOneSharedStaticConstructor()
+    public void Projection_MultipleMappings_EachHaveABuildMethod_AndTheClassHasNoStaticConstructor()
     {
-        // Every mapping's projection field assignment must land in the same single explicit
-        // static constructor, not one per mapping - a type can only have one static constructor.
         var result = GeneratorTestHelper.Run(@"
 using AnvilMap;
 
@@ -3437,9 +3434,39 @@ public sealed class PostDto
         Assert.NotNull(result.GeneratedSource);
         var source = result.GeneratedSource!;
 
-        Assert.Single(Regex.Matches(source, "static GeneratedMappings_AnvilMap_Generator_Tests_Target\\(\\)"));
+        Assert.Empty(Regex.Matches(source, "static GeneratedMappings_AnvilMap_Generator_Tests_Target\\(\\)"));
         Assert.Contains("UserToUserDtoProjection = source => new global::Sample.UserDto { Id = source.Id };", source);
         Assert.Contains("PostToPostDtoProjection = source => new global::Sample.PostDto { Id = source.Id };", source);
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+    }
+
+    [Fact]
+    public void Projection_MoreThanOneGroup_EachProjectionStillWorks()
+    {
+        var types = string.Concat(Enumerable.Range(0, 60).Select(i => $@"
+[MapTo(typeof(Item{i}Dto))]
+public sealed class Item{i} {{ public int Id {{ get; set; }} }}
+public sealed class Item{i}Dto {{ public int Id {{ get; set; }} }}
+"));
+
+        var result = GeneratorTestHelper.Run(@"
+using System.Linq;
+using AnvilMap;
+
+namespace Sample;
+" + types + @"
+public static class Scenario
+{
+    public static string Run()
+        => new[] { new Item0 { Id = 1 } }.AsQueryable().ProjectToItem0Dto().Single().Id + "","" +
+           new[] { new Item59 { Id = 2 } }.AsQueryable().ProjectToItem59Dto().Single().Id;
+}
+");
+
+        GeneratorTestHelper.AssertNoUnexpectedErrors(result);
+        Assert.Contains("private static class ProjectionGroup0", result.GeneratedSource);
+        Assert.Contains("private static class ProjectionGroup1", result.GeneratedSource);
+        Assert.DoesNotContain("private static class ProjectionGroup2", result.GeneratedSource);
+        Assert.Equal("1,2", (string)result.Assembly!.GetType("Sample.Scenario")!.GetMethod("Run")!.Invoke(null, null)!);
     }
 }

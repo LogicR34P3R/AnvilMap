@@ -540,18 +540,34 @@ Existing destination items whose key has no matching source item are removed. Se
 delete). Whether EF Core then deletes a removed child depends on your relationship configuration.
 
 Other details:
-- A `null` source collection leaves the destination collection untouched. A `null` destination
-  collection is replaced with a newly mapped one.
+- A `null` source collection leaves the destination collection untouched by default. Set
+  `OnNullSource = NullSourceBehavior.TreatAsEmpty` to treat it as an empty collection instead:
+  every existing item is then unmatched, so it's removed one by one (or kept, with
+  `OnUnmatched = UnmatchedItemBehavior.Keep`), and the collection object itself stays in place.
+  This takes precedence over `SkipNullSourceValues` for that property.
+- A `null` destination collection is replaced with a newly mapped one (it stays `null` when the
+  source is `null` too).
 - With a key type that can be `null`, destination items with a `null` key are left alone and
   source items with a `null` key are always added.
-- Two destination items with the same key throw `InvalidOperationException`, rather than one of
-  them being silently dropped.
+- Two destination items with the same key throw `InvalidOperationException` by default, rather
+  than one of them being silently dropped. Set `DuplicateKeys = DuplicateKeyBehavior.MatchInOrder`
+  when duplicates are expected (e.g. several new items with `Id` 0): each source item then takes
+  the first remaining destination item with its key, each destination item is matched at most
+  once, and duplicate source keys are fine too. It has the same result as an equivalent
+  `MatchUsing`, at the cost of a dictionary lookup.
+- Matched items keep their position in the destination collection, and new items are appended
+  in source order. The destination isn't reordered to follow the source.
+- A `null` item in the source collection throws `NullReferenceException`.
 - The source key's type must be implicitly convertible to the destination key's type.
 - The element pair needs its own mapping with a two-argument overload, and so does the mapping
   carrying the attribute. The destination collection's type must support `Add` and `Remove`
   (`List<T>`, `ICollection<T>`, `HashSet<T>`, `ObservableCollection<T>`; not arrays,
   `IEnumerable<T>` or `ImmutableArray<T>`), and the property must have a setter. Anything that
   doesn't fit is reported as `AM031`.
+- Keyed collections nest to any depth. Each matched item is updated through its own two-argument
+  overload, so its own keyed collections are updated in place too, and a `[MapCondition]` that
+  takes the destination receives that matched item. The mapping context is passed down unchanged;
+  per-item state comes from the matched item, not from a separate context per item.
 - Projections are unaffected: `.ProjectTo{Dest}()` always builds new instances.
 - Not carried over to a `GenerateReverse` mapping. Declare a separate `[MapCollectionKey]` on the
   destination type if the reverse direction needs one.
@@ -563,9 +579,9 @@ matches when every source key equals the destination key at the same position:
 
 ```csharp
 [MapTo(typeof(Board))]
-[MapCollectionKey(typeof(Board), nameof(Board.Steps),
-    new[] { nameof(StepDto.TenantId), nameof(StepDto.Code) },
-    new[] { nameof(Step.TenantId), nameof(Step.Code) })]
+[MapCollectionKey(typeof(Board), nameof(Board.Entries),
+    new[] { nameof(EntryDto.TenantId), nameof(EntryDto.Code) },
+    new[] { nameof(Entry.TenantId), nameof(Entry.Code) })]
 public sealed class BoardDto { /* ... */ }
 ```
 
@@ -582,12 +598,12 @@ When "the same item" isn't plain equality, name a `static bool` method instead o
 
 ```csharp
 [MapTo(typeof(Board))]
-[MapCollectionKey(typeof(Board), nameof(Board.Steps), MatchUsing = nameof(IsSameStep))]
+[MapCollectionKey(typeof(Board), nameof(Board.Entries), MatchUsing = nameof(IsSameEntry))]
 public sealed class BoardDto
 {
-    public List<StepDto> Steps { get; set; } = new();
+    public List<EntryDto> Entries { get; set; } = new();
 
-    internal static bool IsSameStep(StepDto source, Step existing)
+    internal static bool IsSameEntry(EntryDto source, Entry existing)
         => string.Equals(source.Code, existing.Code, StringComparison.OrdinalIgnoreCase);
 }
 ```
@@ -602,6 +618,66 @@ public sealed class BoardDto
 - Unmatched items, `OnUnmatched`, and `null` collections behave the same as with keys.
 - It can't be combined with key properties in the same attribute (`AM031`).
 
+### Rebuilding in source order (`Rebuild`, `ParentProperty`, `OrderProperty`)
+
+By default matched items stay where they are and new items are appended. Set `Rebuild = true` to
+clear the collection and re-add the items in source order instead (unmatched items kept by
+`OnUnmatched = Keep`, and items with a `null` key, go after them). `ParentProperty` names a
+property on the element that's set to the object owning the collection, and `OrderProperty` an
+`int` property set to the item's 0-based position; either one implies `Rebuild`.
+
+### Moving items between collections (`Pool`)
+
+In a tree (branches holding items, items holding branches), an item can move to another branch.
+Matching against the new branch's own items can't find it. A `MatchPool<TKey, TItem>` holds every
+existing item of the tree, indexed by key, and every collection that names it takes its items
+from there:
+
+```csharp
+public sealed class TreeContext
+{
+    public MatchPool<int, Item> Items { get; } = new();
+}
+
+[MapBetween(typeof(ContainerModel), typeof(Container), Context = typeof(TreeContext))]
+[MapCollectionKey(typeof(Container), nameof(Container.Items), nameof(IItemModel.Id), nameof(Item.Id),
+    Pool = nameof(TreeContext.Items),
+    ParentProperty = nameof(Item.Parent),
+    OrderProperty = nameof(Item.Position))]
+public static class ContainerMap { }
+
+var context = new TreeContext();
+foreach (var item in AllItems(root))   // walk the loaded tree once
+{
+    context.Items.Add(item.Id, item);
+}
+
+model.ToContainer(root, context);
+await db.SaveChangesAsync();
+```
+
+For each source item:
+- a new item (key equal to the key type's default, e.g. `0`, or whatever `IsNew` says) is mapped
+  and added;
+- otherwise the existing item with that key is taken from the pool and updated in place, wherever
+  it was before (through the element's two-argument overload, so polymorphic updates and
+  `OnTypeMismatch` work as usual);
+- a key that isn't in the pool (or was already taken) throws `InvalidOperationException`.
+
+Each collection is then rebuilt in source order with parent and position set. An item that moved
+disappears from its old collection because that collection is rebuilt too. Items nobody took are
+left in `pool.Remaining`; with EF Core and a required relationship they're deleted as orphans on
+`SaveChanges`.
+
+- `Pool` names a property or field of the mapping's `Context` type. Its key type must be the
+  destination key's type and its item type the collection's element type. It needs a single key
+  property, can't be combined with `MatchUsing`, and ignores `OnUnmatched`.
+- `IsNew = nameof(Method)` names a `static bool Method(TSourceElement)` (optionally with the
+  context) on the type carrying the attribute.
+- Nested collections (e.g. a folder's own content, mapped with `UpdateNestedInPlace`) receive the
+  same context, so the same pool reaches every level.
+- Filling the pool is up to you: the generator can't know how to walk your tree.
+
 ### Which one to use
 
 | Use | When | Cost |
@@ -611,8 +687,8 @@ public sealed class BoardDto
 | `MatchUsing` | Anything else: case-insensitive or normalized comparisons, ranges or tolerances, "this property *or* that one" (`Id`, or `ExternalRef` while `Id` is still 0), or a match that needs the mapping context. | Every source item is compared with every remaining destination item, so time grows with *source × destination* count. Fine for tens or a few hundred items. For large collections, prefer a key. |
 
 Start with a key whenever the comparison is plain equality, even across several properties. Keys
-are faster, and they detect two destination items with the same key (`InvalidOperationException`),
-which `MatchUsing` can't do.
+are faster, and they detect two destination items with the same key (`InvalidOperationException`,
+unless `DuplicateKeys = MatchInOrder`), which `MatchUsing` can't do.
 
 ## Updating nested objects in place
 
@@ -931,17 +1007,17 @@ independent configuration.
 
 The mapping method is named `To{Dest}` after the destination's type name, and C# tells the
 overloads apart by their source type. When one source maps to two destinations that share a name
-in different namespaces, both would be `ToStep()` on the same source, which won't compile. The
+in different namespaces, both would be `ToEntry()` on the same source, which won't compile. The
 generator reports this as `AM042` and skips the second mapping. Name one of them with `MethodName`:
 
 ```csharp
-[MapTo(typeof(Domain.Step))]                            // step.ToStep()
-[MapTo(typeof(Data.Step), MethodName = "ToDataStep")]   // step.ToDataStep()
-public sealed class Step { /* ... */ }
+[MapTo(typeof(Domain.Entry))]                             // entry.ToEntry()
+[MapTo(typeof(Data.Entry), MethodName = "ToDataEntry")]   // entry.ToDataEntry()
+public sealed class Entry { /* ... */ }
 ```
 
-The two-argument overload uses the same name (`step.ToDataStep(existing)`), and the SQL
-projection is named `Project{MethodName}` (`query.ProjectToDataStep()`). Nested and collection
+The two-argument overload uses the same name (`entry.ToDataEntry(existing)`), and the SQL
+projection is named `Project{MethodName}` (`query.ProjectToDataEntry()`). Nested and collection
 properties, `[MapInclude]`, the dispatcher, interceptors, and referencing projects all call the
 custom name. `ReverseMethodName` names the method `GenerateReverse` adds. `MethodName` and
 `ReverseMethodName` work the same way on `[MapFrom]` and `[MapBetween]`. A name that isn't a valid
@@ -1069,13 +1145,12 @@ Core that's the safe choice: silently swapping a tracked entity for a new object
 causes tracking conflicts or orphaned rows. Set `OnTypeMismatch = TypeMismatchBehavior.Replace` on
 the `[MapTo]`/`[MapFrom]`/`[MapBetween]` to get a new instance of the right type returned instead.
 Then use the return value: a keyed collection update (`[MapCollectionKey]`) or
-`UpdateNestedInPlace` puts the new instance in place of the old one for you.
+`UpdateNestedInPlace` puts the new instance in place of the old one for you (at the same index, when
+the collection is an `IList<T>`).
 
 For a tree where items can move between collections, matching per collection isn't enough: a
-moved item would be removed in one place and recreated in the other. Keep that part hand-written
-(index the existing items by key across the whole tree, then rebuild each collection) and let the
-generated overloads do the per-item work: `model.ToItem()` for a new item, `model.ToItem(existing)`
-for an existing one.
+moved item would be removed in one place and recreated in the other. Use a `MatchPool` (see
+"Moving items between collections" below).
 
 `ProjectTo{Dest}()` is polymorphic too. The projection is a chain of type tests, most-derived
 first, which EF Core translates to discriminator checks (TPH) or joined-table checks (TPT):
@@ -1141,6 +1216,43 @@ public class Dog : Animal { }
   as well, `Puppy → PuppyDto` gets both `Dog`'s and `Animal`'s configuration, the nearer one
   winning per property.
 
+### Choosing the destination by a value (`[MapIncludeWhen]`)
+
+`[MapInclude]` switches on the source's runtime type. When one source type maps to different
+destination types depending on one of its values, such as a kind or discriminator property, name a
+static `bool` predicate per derived destination instead:
+
+```csharp
+[MapTo(typeof(Item))]
+[MapIncludeWhen(typeof(Item), typeof(NoteItem), nameof(IsNote))]
+[MapIncludeWhen(typeof(Item), typeof(LinkItem), nameof(IsLink))]
+[MapTo(typeof(NoteItem))]
+[MapTo(typeof(LinkItem))]
+public sealed class ItemModel
+{
+    public ItemKind Kind { get; set; }
+    // ...
+
+    public static bool IsNote(ItemModel model) => model.Kind == ItemKind.Note;
+    public static bool IsLink(ItemModel model) => model.Kind == ItemKind.Link;
+}
+```
+
+`model.ToItem()` returns a `NoteItem`, a `LinkItem`, or (no predicate matching) a plain `Item`;
+with an abstract destination, a source no predicate matches throws `InvalidOperationException`.
+
+- Each derived destination needs its own mapping from the same source type (the extra `[MapTo]`s
+  above), and must derive from the base destination.
+- The predicate is `bool Method(TSource)`, or `bool Method(TSource, TContext)` on a mapping with a
+  context, declared on the type carrying the attribute.
+- Predicates are tried in declaration order, before any `[MapInclude]` type test on the same
+  mapping.
+- The two-argument overload updates the existing instance through the matching derived mapping and
+  follows `OnTypeMismatch`, as described above. `InheritConfiguration` works as with `[MapInclude]`.
+- `ProjectTo{Dest}()` needs every predicate inlined: set `InlineInProjection = true` on each
+  `[MapIncludeWhen]` whose predicate is a single expression over the source. Without it, the
+  mapping has no SQL projection (`AM050`).
+
 ## Init-only and record destinations
 
 A destination with `init`-only properties (including non-positional `record` types) is built via
@@ -1151,6 +1263,76 @@ object-initializer syntax; the two-argument `To{Dest}(source, destination)` over
 Positional records (`record UserDto(int Id, string Name);`) are supported too — the generator
 matches the record's own constructor against already-mapped properties and calls it directly,
 both imperatively and in the SQL projection.
+
+The same goes for ordinary classes without a parameterless constructor, such as types from an
+external SDK. Each constructor parameter is matched to a destination property by name, ignoring
+case (`name` → `Name`), and get-only properties count, since the constructor is what sets them.
+A parameter takes the value the property would get, so a `[MapUsing]` on the property supplies a
+computed argument:
+
+```csharp
+[MapTo(typeof(ExternalItem))]
+[MapUsing(typeof(ExternalItem), nameof(ExternalItem.Count), nameof(CountOrNull))]
+public sealed class Item
+{
+    public string Name { get; set; } = "";
+    public int Count { get; set; }
+
+    public static int? CountOrNull(Item source) => source.Count == 0 ? null : source.Count;
+}
+
+public sealed class ExternalItem(string name, int? count)
+{
+    public string Name { get; } = name;
+    public int? Count { get; } = count;
+}
+```
+
+The property's type has to convert implicitly to the parameter's (`int` to `int?` is fine). The
+constructor with the most parameters that can all be matched is used. When none can, AM006 names
+the first parameter that couldn't be matched, and why.
+
+### Building the destination with a factory (`[MapFactory]`)
+
+When no constructor can be matched (a parameter has no corresponding property, or its argument is
+computed from several source members), name a static factory method instead:
+
+```csharp
+[MapTo(typeof(ExternalItem))]
+[MapFactory(typeof(ExternalItem), nameof(Create))]
+public sealed class Item
+{
+    public string Name { get; set; } = "";
+    public int Size { get; set; }
+    public string Label { get; set; } = "";
+
+    public static ExternalItem Create(Item source)
+        => new ExternalItem(source.Name, source.Size == 0 ? null : source.Size);
+}
+```
+
+The generated `ToExternalItem()` calls `Item.Create(source)` and then maps the destination's
+settable properties as usual (`Label` here), honoring `[MapProperty]`, `[MapUsing]`,
+`[MapCondition]` and `[MapIgnore]`. `[MapIgnore]` a settable property the factory sets itself.
+
+- The signature is `static TDestination Method(TSource source)`, or with the mapping's context as a
+  second parameter. It's declared on the type carrying the mapping attribute (the configuration
+  class for `[MapBetween]`), so the destination never needs an attribute. It may return a type
+  derived from the destination.
+- Get-only, `init`-only and `required` properties are left to the factory: they're not mapped and
+  not reported as unmapped. The compiler already makes the factory set `required` members.
+- There's no two-argument `To{Dest}(source, destination)` overload (`AM008`): the factory only
+  creates instances. Nested properties, collections, `[MapInclude]`, the dispatcher and `IMapper`
+  use the one-argument method like any other.
+- A factory that can't be found or called is reported as `AM049`, and the mapping falls back to the
+  destination's constructor.
+
+By default the mapping has no SQL projection (`AM050`), and a projection that nests it leaves that
+property out (`AM048`). To project it, set `InlineInProjection = true` on a factory whose body is a
+single `new TDestination(...)` expression (optionally with an object initializer); its body is
+spliced into the projection and the remaining properties are added to the initializer. When the
+factory itself can't be translated (or takes the context), name a context-free one with
+`ProjectUsing = nameof(CreateForQuery)`, which is inlined the same way.
 
 ## Guarding against cyclic object graphs
 
@@ -1259,9 +1441,9 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM003 | Error | Incompatible property types — no implicit conversion and no nested mapping declared. |
 | AM004 | Error | `[MapCondition]` references a method that doesn't exist or has the wrong signature. |
 | AM005 | Info | A `[MapCondition]`-gated property was left out of the SQL projection (still honored by the imperative mapper); set `IncludeInProjection` to keep it. |
-| AM006 | Warning | The destination has no usable constructor (no parameterless constructor, and no constructor whose parameters all resolve to already-mapped, unconditioned properties) — the mapping was skipped entirely. |
+| AM006 | Warning | The destination has no usable constructor (no parameterless constructor, and no constructor whose parameters all resolve to mapped, unconditioned properties) — the mapping was skipped entirely. The message names the first parameter that couldn't be matched. |
 | AM007 | Warning | `[MapCondition]` on an `init`-only destination property isn't supported — the property was left out. |
-| AM008 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because the destination has `init`-only properties or is built through a constructor (e.g. a positional record). |
+| AM008 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because the destination has `init`-only properties or is built through a constructor (e.g. a positional record) or a `[MapFactory]` method. |
 | AM009 | Error | `[MapUsing]` references a method that doesn't exist or has the wrong signature/return type. |
 | AM010 | Warning | A destination property's name matched more than one valid naming-convention-flattening path — left unmapped rather than guessed. Add a `[MapProperty]` naming the specific dotted path (e.g. `"HomeAddress.City"`) to state which one. |
 | AM011 | Warning | The same source/destination pair was declared more than once (`[MapTo]` and/or `[MapFrom]`, including a `GenerateReverse`-implied pair colliding with an explicit declaration). Only the last one encountered is used. |
@@ -1294,11 +1476,16 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM039 | Warning | A `[MapIgnoreProperty]` names a property the destination doesn't have. |
 | AM040 | Info | A nested or element property uses a mapping from a referenced project that has no SQL projection of its own (e.g. `AM002` there), so it was left out of this projection too. The imperative mapper still maps it. |
 | AM041 | Error | A `MethodName` or `ReverseMethodName` isn't a valid C# identifier. The default `To{Dest}` name is used instead. |
-| AM042 | Error | Two mappings from the same source type would generate the same method name, e.g. two destinations named `Step` in different namespaces. The second one is skipped; set `MethodName` on one of them. |
+| AM042 | Error | Two mappings from the same source type would generate the same method name, e.g. two destinations named `Entry` in different namespaces. The second one is skipped; set `MethodName` on one of them. |
 | AM043 | Warning | `ReverseMethodName` is set without `GenerateReverse`, so it has no effect. |
 | AM044 | Error | A `[MapInclude]`'s derived mapping wasn't generated itself (e.g. `AM006`), so the include was dropped. |
-| AM045 | Error | A property is left out of the SQL projection of a mapping with `StrictProjection` (or `AnvilMapStrictProjection`) set, for one of the reasons `AM005`, `AM022`, `AM023`, `AM034` and `AM040` describe. Reported instead of that diagnostic, once per property, at the strict mapping's attribute. See "Strict projections". |
-| AM046 | Error | No SQL projection could be generated for a strict mapping (a cyclic graph, `AM002`, or a polymorphic mapping, `AM028`). |
+| AM045 | Error | A property is left out of the SQL projection of a mapping with `StrictProjection` (or `AnvilMapStrictProjection`) set, for one of the reasons `AM005`, `AM022`, `AM023`, `AM034`, `AM040` and `AM048` describe. Reported instead of that diagnostic, once per property, at the strict mapping's attribute. See "Strict projections". |
+| AM046 | Error | No SQL projection could be generated for a strict mapping (a cyclic graph, `AM002`, a polymorphic mapping, `AM028`, or a required property a projection can't set, `AM047`). |
+| AM047 | Warning | No SQL projection was generated because a `required` destination property can't be set in one (for one of the reasons `AM005`, `AM022`, `AM023`, `AM034`, `AM040` describe, or because its own mapping has no projection). A projection without it wouldn't compile (`CS9035`); the in-memory mapping still sets it. Give the property a projectable value (e.g. `[MapUsing]` with `ProjectUsing`), or remove `required`. |
+| AM048 | Info | A nested or collection property is left out of the SQL projection because its own mapping has no projection (`AM047` or `AM050`). The in-memory mapper still maps it. |
+| AM049 | Error | A `[MapFactory]` method can't be used: no static method with the expected signature, or it's private or protected. The factory is ignored and the mapping falls back to the destination's constructor. |
+| AM050 | Info | A mapping has no SQL projection: its `[MapFactory]` isn't inlined (`InlineInProjection` or `ProjectUsing`), takes the context, or isn't a single `new T(...)` expression; a `[MapIncludeWhen]` predicate isn't inlined (`InlineInProjection`) or takes the context; or a derived mapping it includes has no projection. |
+| AM051 | Error | A `[MapIncludeWhen]` can't be used: the derived destination doesn't derive from the mapping's destination, there's no mapping from the source to it, or there's no accessible static `bool` predicate with the expected signature. The include is skipped. |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.

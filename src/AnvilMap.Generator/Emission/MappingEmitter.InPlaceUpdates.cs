@@ -108,8 +108,42 @@ internal static partial class MappingEmitter
         var toElement = $"{property.ElementMethodName}";
         var replacement = BuildValueExpression(property with { SourceIsNullable = false, CollectionKey = null }, useNullableReferenceTypes);
 
-        using (property.SourceIsNullable && property.SkipNullSourcePaths is null ? writer.Block($"if ({sourceCollection} != null)") : writer.Block())
+        if (key.TreatNullSourceAsEmpty)
         {
+            writer.WriteLine($"if ({sourceCollection} == null)");
+            using (writer.Block())
+            {
+                if (key.RemoveUnmatched)
+                {
+                    writer.WriteLine($"if ({destinationCollection} != null)");
+                    using (writer.Block())
+                    {
+                        writer.WriteLine($"foreach (var stale in new global::System.Collections.Generic.List<{elementType}>({destinationCollection}))");
+                        using (writer.Indent())
+                        {
+                            writer.WriteLine($"{destinationCollection}.Remove(stale);");
+                        }
+                    }
+                }
+            }
+
+            writer.WriteLine("else");
+        }
+
+        using (property.SourceIsNullable && property.SkipNullSourcePaths is null && !key.TreatNullSourceAsEmpty ? writer.Block($"if ({sourceCollection} != null)") : writer.Block())
+        {
+            if (key.Rebuild is { } rebuild)
+            {
+                writer.WriteLine($"if ({destinationCollection} == null)");
+                using (writer.Indent())
+                {
+                    writer.WriteLine($"{destinationCollection} = {rebuild.EmptyCollection};");
+                }
+
+                EmitRebuildingUpdate(writer, property, key, rebuild, sourceCollection, destinationCollection, elementType, toElement);
+                return;
+            }
+
             writer.WriteLine($"if ({destinationCollection} == null)");
             using (writer.Block())
             {
@@ -128,7 +162,19 @@ internal static partial class MappingEmitter
                     EmitKeyMatching(writer, property, key, sourceCollection, destinationCollection, elementType, toElement);
                 }
 
-                if (key.RemoveUnmatched)
+                if (key.RemoveUnmatched && key.MatchDuplicatesInOrder && key.MatchMethodName is null)
+                {
+                    writer.WriteLine("foreach (var remaining in existing.Values)");
+                    using (writer.Indent())
+                    {
+                        writer.WriteLine("foreach (var stale in remaining)");
+                        using (writer.Indent())
+                        {
+                            writer.WriteLine($"{destinationCollection}.Remove(stale);");
+                        }
+                    }
+                }
+                else if (key.RemoveUnmatched)
                 {
                     writer.WriteLine($"foreach (var stale in {(key.MatchMethodName is null ? "existing.Values" : "existing")})");
                     using (writer.Indent())
@@ -137,6 +183,194 @@ internal static partial class MappingEmitter
                     }
                 }
             }
+        }
+    }
+
+    private static void EmitRebuildingUpdate(
+        CodeWriter writer,
+        PropertyMappingModel property,
+        CollectionKeyModel key,
+        CollectionRebuildModel rebuild,
+        string sourceCollection,
+        string destinationCollection,
+        string elementType,
+        string toElement)
+    {
+        var list = "global::System.Collections.Generic.List";
+        var create = $"rebuilt.Add(item.{toElement}({ContextOnly(property)}));";
+        var update = $"rebuilt.Add(item.{toElement}(match{ContextSuffix(property)}));";
+
+        writer.WriteLine($"var rebuilt = new {list}<{elementType}>();");
+
+        if (rebuild.PoolMember is { } pool)
+        {
+            var part = key.Parts[0];
+            var isNew = rebuild.IsNewMethodName is { } isNewMethod
+                ? $"{rebuild.IsNewMethodHost!.FullyQualifiedName}.{isNewMethod}(item{(rebuild.IsNewAcceptsContext ? ", context" : "")})"
+                : $"global::System.Collections.Generic.EqualityComparer<{part.KeyType.FullyQualifiedName}>.Default.Equals(item.{part.SourceElementKey}, default({part.KeyType.FullyQualifiedName}))";
+            var message = $"\"No existing '{CodeWriter.Escape(property.ElementDestinationType!.DisplayName)}' with key '\" + item.{part.SourceElementKey} + \"' is left in the pool for '{property.DestinationPropertyName}'.\"";
+
+            writer.WriteLine($"foreach (var item in {sourceCollection})");
+            using (writer.Block())
+            {
+                writer.WriteLine($"if ({isNew})");
+                using (writer.Indent())
+                {
+                    writer.WriteLine(create);
+                }
+
+                writer.WriteLine($"else if (context.{pool}.TryTake(item.{part.SourceElementKey}, out var match))");
+                using (writer.Indent())
+                {
+                    writer.WriteLine(update);
+                }
+
+                writer.WriteLine("else");
+                using (writer.Indent())
+                {
+                    writer.WriteLine($"throw new global::System.InvalidOperationException({message});");
+                }
+            }
+        }
+        else if (key.MatchMethodName is not null)
+        {
+            var matches = $"{key.MatchMethodHost!.FullyQualifiedName}.{key.MatchMethodName}(item, existing[candidateIndex]{(key.MatchAcceptsContext ? ", context" : "")})";
+
+            writer.WriteLine($"var existing = new {list}<{elementType}>({destinationCollection});");
+            writer.WriteLine($"foreach (var item in {sourceCollection})");
+            using (writer.Block())
+            {
+                writer.WriteLine("var matchIndex = -1;");
+                writer.WriteLine("for (var candidateIndex = 0; candidateIndex < existing.Count && matchIndex < 0; candidateIndex++)");
+                using (writer.Block())
+                {
+                    writer.WriteLine($"if ({matches}) matchIndex = candidateIndex;");
+                }
+
+                writer.WriteLine("if (matchIndex >= 0)");
+                using (writer.Block())
+                {
+                    writer.WriteLine("var match = existing[matchIndex];");
+                    writer.WriteLine("existing.RemoveAt(matchIndex);");
+                    writer.WriteLine(update);
+                }
+
+                writer.WriteLine("else");
+                using (writer.Indent())
+                {
+                    writer.WriteLine(create);
+                }
+            }
+
+            if (!key.RemoveUnmatched)
+            {
+                writer.WriteLine("rebuilt.AddRange(existing);");
+            }
+        }
+        else
+        {
+            var keyType = Composite(key.Parts.Select(p => p.KeyType.FullyQualifiedName));
+            var destinationKey = Composite(key.Parts.Select(p => $"item.{p.DestinationElementKey}"));
+            var sourceKey = Composite(key.Parts.Select(p => $"item.{p.SourceElementKey}"));
+            var nullableParts = key.Parts.Where(p => p.KeyNullable).ToList();
+            var nullGuard = string.Concat(nullableParts.Select(p => $"item.{p.SourceElementKey} != null && "));
+            var queued = key.MatchDuplicatesInOrder;
+            var bucket = queued ? $"global::System.Collections.Generic.Queue<{elementType}>" : elementType;
+
+            writer.WriteLine($"var untouched = new {list}<{elementType}>();");
+            writer.WriteLine($"var existing = new global::System.Collections.Generic.Dictionary<{keyType}, {bucket}>();");
+            writer.WriteLine($"foreach (var item in {destinationCollection})");
+            using (writer.Block())
+            {
+                if (nullableParts.Count > 0)
+                {
+                    writer.WriteLine($"if ({string.Join(" || ", nullableParts.Select(p => $"item.{p.DestinationElementKey} == null"))})");
+                    using (writer.Block())
+                    {
+                        writer.WriteLine("untouched.Add(item);");
+                        writer.WriteLine("continue;");
+                    }
+                }
+
+                if (queued)
+                {
+                    writer.WriteLine($"if (!existing.TryGetValue({destinationKey}, out var queue))");
+                    using (writer.Block())
+                    {
+                        writer.WriteLine($"queue = new {bucket}();");
+                        writer.WriteLine($"existing.Add({destinationKey}, queue);");
+                    }
+
+                    writer.WriteLine("queue.Enqueue(item);");
+                }
+                else
+                {
+                    writer.WriteLine($"if (existing.ContainsKey({destinationKey}))");
+                    using (writer.Indent())
+                    {
+                        writer.WriteLine($"throw new global::System.InvalidOperationException(\"Duplicate key '\" + {destinationKey} + \"' in destination collection '{property.DestinationPropertyName}'.\");");
+                    }
+
+                    writer.WriteLine($"existing.Add({destinationKey}, item);");
+                }
+            }
+
+            writer.WriteLine($"foreach (var item in {sourceCollection})");
+            using (writer.Block())
+            {
+                if (queued)
+                {
+                    writer.WriteLine($"if ({nullGuard}existing.TryGetValue({sourceKey}, out var candidates) && candidates.Count > 0)");
+                    using (writer.Block())
+                    {
+                        writer.WriteLine("var match = candidates.Dequeue();");
+                        writer.WriteLine(update);
+                    }
+                }
+                else
+                {
+                    writer.WriteLine($"if ({nullGuard}existing.TryGetValue({sourceKey}, out var match))");
+                    using (writer.Block())
+                    {
+                        writer.WriteLine($"existing.Remove({sourceKey});");
+                        writer.WriteLine(update);
+                    }
+                }
+
+                writer.WriteLine("else");
+                using (writer.Indent())
+                {
+                    writer.WriteLine(create);
+                }
+            }
+
+            if (!key.RemoveUnmatched)
+            {
+                writer.WriteLine(queued
+                    ? "foreach (var remaining in existing.Values) rebuilt.AddRange(remaining);"
+                    : "rebuilt.AddRange(existing.Values);");
+            }
+
+            writer.WriteLine("rebuilt.AddRange(untouched);");
+        }
+
+        writer.WriteLine($"{destinationCollection}.Clear();");
+        writer.WriteLine("for (var index = 0; index < rebuilt.Count; index++)");
+        using (writer.Block())
+        {
+            writer.WriteLine("var element = rebuilt[index];");
+
+            if (rebuild.ParentProperty is { } parent)
+            {
+                writer.WriteLine($"element.{parent} = destination;");
+            }
+
+            if (rebuild.OrderProperty is { } order)
+            {
+                writer.WriteLine($"element.{order} = index;");
+            }
+
+            writer.WriteLine($"{destinationCollection}.Add(element);");
         }
     }
 
@@ -153,6 +387,12 @@ internal static partial class MappingEmitter
         var destinationKey = Composite(key.Parts.Select(p => $"item.{p.DestinationElementKey}"));
         var sourceKey = Composite(key.Parts.Select(p => $"item.{p.SourceElementKey}"));
         var nullableParts = key.Parts.Where(p => p.KeyNullable).ToList();
+
+        if (key.MatchDuplicatesInOrder)
+        {
+            EmitQueuedKeyMatching(writer, property, keyType, destinationKey, sourceKey, nullableParts, sourceCollection, destinationCollection, elementType, toElement);
+            return;
+        }
 
         writer.WriteLine($"var existing = new global::System.Collections.Generic.Dictionary<{keyType}, {elementType}>();");
         writer.WriteLine($"foreach (var item in {destinationCollection})");
@@ -181,6 +421,59 @@ internal static partial class MappingEmitter
             using (writer.Block())
             {
                 writer.WriteLine($"existing.Remove({sourceKey});");
+                EmitMatchedUpdate(writer, property, destinationCollection, toElement);
+            }
+
+            writer.WriteLine("else");
+            using (writer.Block())
+            {
+                writer.WriteLine($"{destinationCollection}.Add(item.{toElement}({ContextOnly(property)}));");
+            }
+        }
+    }
+
+    private static void EmitQueuedKeyMatching(
+        CodeWriter writer,
+        PropertyMappingModel property,
+        string keyType,
+        string destinationKey,
+        string sourceKey,
+        IReadOnlyList<CollectionKeyPart> nullableParts,
+        string sourceCollection,
+        string destinationCollection,
+        string elementType,
+        string toElement)
+    {
+        var queueType = $"global::System.Collections.Generic.Queue<{elementType}>";
+
+        writer.WriteLine($"var existing = new global::System.Collections.Generic.Dictionary<{keyType}, {queueType}>();");
+        writer.WriteLine($"foreach (var item in {destinationCollection})");
+        using (writer.Block())
+        {
+            if (nullableParts.Count > 0)
+            {
+                writer.WriteLine($"if ({string.Join(" || ", nullableParts.Select(p => $"item.{p.DestinationElementKey} == null"))}) continue;");
+            }
+
+            writer.WriteLine($"if (!existing.TryGetValue({destinationKey}, out var queue))");
+            using (writer.Block())
+            {
+                writer.WriteLine($"queue = new {queueType}();");
+                writer.WriteLine($"existing.Add({destinationKey}, queue);");
+            }
+
+            writer.WriteLine("queue.Enqueue(item);");
+        }
+
+        var nullGuard = string.Concat(nullableParts.Select(p => $"item.{p.SourceElementKey} != null && "));
+
+        writer.WriteLine($"foreach (var item in {sourceCollection})");
+        using (writer.Block())
+        {
+            writer.WriteLine($"if ({nullGuard}existing.TryGetValue({sourceKey}, out var candidates) && candidates.Count > 0)");
+            using (writer.Block())
+            {
+                writer.WriteLine("var match = candidates.Dequeue();");
                 EmitMatchedUpdate(writer, property, destinationCollection, toElement);
             }
 
@@ -288,8 +581,18 @@ internal static partial class MappingEmitter
         writer.WriteLine("if (!object.ReferenceEquals(updated, match))");
         using (writer.Block())
         {
-            writer.WriteLine($"{destinationCollection}.Remove(match);");
-            writer.WriteLine($"{destinationCollection}.Add(updated);");
+            writer.WriteLine($"if ({destinationCollection} is global::System.Collections.Generic.IList<{property.ElementDestinationType!.FullyQualifiedName}> list)");
+            using (writer.Block())
+            {
+                writer.WriteLine("list[list.IndexOf(match)] = updated;");
+            }
+
+            writer.WriteLine("else");
+            using (writer.Block())
+            {
+                writer.WriteLine($"{destinationCollection}.Remove(match);");
+                writer.WriteLine($"{destinationCollection}.Add(updated);");
+            }
         }
     }
 }

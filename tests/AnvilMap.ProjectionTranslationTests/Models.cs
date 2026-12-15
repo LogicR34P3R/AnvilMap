@@ -138,3 +138,44 @@ public class ArticleDto
     public string? Body { get; set; }
     public string Summary { get; set; } = "";
 }
+
+public enum EntryKind
+{
+    Plain,
+    Note,
+    Link,
+}
+
+[MapTo(typeof(EntryDto))]
+[MapIncludeWhen(typeof(EntryDto), typeof(NoteEntryDto), nameof(IsNote), InlineInProjection = true)]
+[MapIncludeWhen(typeof(EntryDto), typeof(LinkEntryDto), nameof(IsLink), InlineInProjection = true)]
+[MapTo(typeof(NoteEntryDto))]
+[MapTo(typeof(LinkEntryDto))]
+public class Entry
+{
+    public int Id { get; set; }
+    public EntryKind Kind { get; set; }
+    public string Name { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string Url { get; set; } = "";
+
+    public static bool IsNote(Entry entry) => entry.Kind == EntryKind.Note;
+
+    public static bool IsLink(Entry entry) => entry.Kind == EntryKind.Link && entry.Url != "";
+}
+
+public class EntryDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+}
+
+public sealed class NoteEntryDto : EntryDto
+{
+    public string Text { get; set; } = "";
+}
+
+public sealed class LinkEntryDto : EntryDto
+{
+    public string Url { get; set; } = "";
+}

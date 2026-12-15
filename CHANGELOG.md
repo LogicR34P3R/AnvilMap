@@ -4,7 +4,63 @@ All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.1.0] - 2026-12-15
+
+### Added
+
+- `[MapCollectionKey(..., OnNullSource = NullSourceBehavior.TreatAsEmpty)]`: a `null` source
+  collection is treated as empty, so existing items are removed (or kept with
+  `OnUnmatched = Keep`) while the collection object stays. The default, `LeaveUnchanged`, keeps
+  today's behavior.
+- `[MapCollectionKey(..., DuplicateKeys = DuplicateKeyBehavior.MatchInOrder)]`: duplicate keys on
+  either side are matched in collection order, each existing item at most once, instead of
+  throwing. Same result as an equivalent `MatchUsing`, with a dictionary lookup.
+- `[MapFactory(typeof(Dest), nameof(Create))]`: build the destination with a static factory method
+  (optionally taking the context) instead of a constructor, for types such as external SDK types
+  whose constructor can't be matched. Settable properties are still mapped after it. The SQL
+  projection inlines the factory with `InlineInProjection = true`, or another factory named in
+  `ProjectUsing`. New diagnostics AM049 (unusable factory) and AM050 (no projection).
+- `MatchPool<TKey, TItem>` and `[MapCollectionKey(..., Pool = ...)]`: keyed collections across a
+  whole tree take existing items from a shared pool in the mapping context, so an item that moved
+  to another collection is updated in place instead of being recreated. Unknown keys throw; new
+  items are recognized by a default key or an `IsNew` method.
+- `[MapCollectionKey(..., Rebuild = true)]` rebuilds the collection in source order, and
+  `ParentProperty` / `OrderProperty` set each item's owner and 0-based position.
+- `[MapIncludeWhen(typeof(Base), typeof(Derived), nameof(Predicate))]`: choose the derived
+  destination by a static `bool` predicate over the source (such as its kind property) instead of
+  the source's runtime type. Works with the two-argument update overload, `OnTypeMismatch`,
+  `InheritConfiguration` and IMapper, and with `InlineInProjection = true` in `ProjectTo{Dest}()`.
+  New diagnostic AM051 for an unusable declaration.
+
+### Changed
+
+- The generated code is cheaper to compile and to start. A plain mapping call no longer builds
+  every SQL projection expression and dispatch table first: the dispatch tables are built when the
+  dispatcher or `IMapper` is first used, and all projections (built in groups of 50) when the first
+  one is read. At 990 mappings the first mapping call drops from ~376 ms to ~1 ms and compiling the
+  generated code from ~3.7 s to ~1.9 s (measured with the new
+  `benchmarks/AnvilMap.Benchmarks.Generator`). The public `...Projection` fields stay fields.
+- With `OnTypeMismatch = Replace`, a keyed collection update puts the replacement at the old item's
+  index when the collection is an `IList<T>`, instead of removing the old item and appending the new
+  one at the end.
+
+### Fixed
+
+- A destination without a parameterless constructor is built through its constructor when it's an
+  ordinary class too, not only a positional record. Parameters now match properties ignoring case
+  (`name` → `Name`), get-only properties set by the constructor are mapped as its arguments, and a
+  property whose type converts implicitly to the parameter's (`int` → `int?`) is accepted. Such
+  types (e.g. from an external SDK) were previously skipped with AM006. AM006 now names the first
+  parameter that couldn't be matched, and why.
+- A `required` destination property that a SQL projection can't set (e.g. mapped by a `[MapUsing]`
+  converter that takes the context) no longer produces a projection that fails to compile with
+  CS9035. That mapping gets no projection, reported by the new warning AM047 (AM046 under
+  `StrictProjection`); a projection that nests it leaves the property out (new Info AM048), or is
+  itself skipped when that property is required too. The in-memory mapping is unchanged.
+- `[MapUsing(InlineInProjection = true)]` on a converter whose body creates an object with an
+  initializer (`new Span { From = source.Start }`) crashed the generator or qualified the
+  initializer's member names; the type is now qualified as a type and the member names are left
+  alone.
 
 ## [3.0.1] - 2026-12-14
 
@@ -109,7 +165,7 @@ projects can still target older frameworks.
   empty properties, and LINQ-to-objects threw `NullReferenceException`. Found by the new SQL
   Server test suite.
 - Projection fields no longer collide when two mappings share source and destination type names
-  across namespaces (e.g. `GenerateReverse` between `Domain.Step` and `Data.Step`). Those fields
+  across namespaces (e.g. `GenerateReverse` between `Domain.Entry` and `Data.Entry`). Those fields
   now get namespace-qualified names; all others keep their existing names.
 
 ## [2.0.1] - 2026-12-13

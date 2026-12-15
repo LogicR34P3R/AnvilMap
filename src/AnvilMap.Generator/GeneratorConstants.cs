@@ -10,8 +10,10 @@ internal static class GeneratorConstants
     public const string MapIgnoreAttribute = "AnvilMap.MapIgnoreAttribute";
     public const string MapConditionAttribute = "AnvilMap.MapConditionAttribute";
     public const string MapUsingAttribute = "AnvilMap.MapUsingAttribute";
+    public const string MapFactoryAttribute = "AnvilMap.MapFactoryAttribute";
     public const string MapDefaultAttribute = "AnvilMap.MapDefaultAttribute";
     public const string MapIncludeAttribute = "AnvilMap.MapIncludeAttribute";
+    public const string MapIncludeWhenAttribute = "AnvilMap.MapIncludeWhenAttribute";
     public const string MapCollectionKeyAttribute = "AnvilMap.MapCollectionKeyAttribute";
     public const string MapBetweenAttribute = "AnvilMap.MapBetweenAttribute";
     public const string MapIgnorePropertyAttribute = "AnvilMap.MapIgnorePropertyAttribute";

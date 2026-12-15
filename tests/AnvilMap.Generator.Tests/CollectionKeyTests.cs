@@ -355,7 +355,7 @@ public sealed class Board { public string Name { get; init; } = """"; public Lis
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains("itself has no two-argument overload"));
     }
 
-    private const string StepTypes = @"
+    private const string EntryTypes = @"
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -363,50 +363,50 @@ using AnvilMap;
 
 namespace Sample;
 
-[MapTo(typeof(Step))]
-public sealed class StepDto
+[MapTo(typeof(Entry))]
+public sealed class EntryDto
 {
     public int TenantId { get; set; }
     public string? Code { get; set; }
     public string Label { get; set; } = """";
 }
 
-public sealed class Step
+public sealed class Entry
 {
     public int TenantId { get; set; }
     public string? Code { get; set; }
     public string Label { get; set; } = """";
 }
 
-public sealed class Plan { public List<Step> Steps { get; set; } = new(); }
+public sealed class Plan { public List<Entry> Entries { get; set; } = new(); }
 ";
 
-    private const string DescribeSteps = @"
-    private static string Describe(Plan plan, Step kept)
-        => string.Join("","", plan.Steps.Select(s => $""{s.TenantId}/{s.Code ?? ""null""}:{s.Label}:{ReferenceEquals(s, kept)}""));
+    private const string DescribeEntries = @"
+    private static string Describe(Plan plan, Entry kept)
+        => string.Join("","", plan.Entries.Select(s => $""{s.TenantId}/{s.Code ?? ""null""}:{s.Label}:{ReferenceEquals(s, kept)}""));
 ";
 
     [Fact]
     public void CompositeKey_MatchesOnEveryKeyPart()
     {
-        var output = Run(StepTypes + @"
+        var output = Run(EntryTypes + @"
 [MapTo(typeof(Plan))]
-[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), new[] { nameof(StepDto.TenantId), nameof(StepDto.Code) }, new[] { nameof(Step.TenantId), nameof(Step.Code) })]
-public sealed class PlanDto { public List<StepDto> Steps { get; set; } = new(); }
+[MapCollectionKey(typeof(Plan), nameof(Plan.Entries), new[] { nameof(EntryDto.TenantId), nameof(EntryDto.Code) }, new[] { nameof(Entry.TenantId), nameof(Entry.Code) })]
+public sealed class PlanDto { public List<EntryDto> Entries { get; set; } = new(); }
 
 public static class Scenario
 {
     public static string Run()
     {
-        var kept = new Step { TenantId = 1, Code = ""a"", Label = ""old"" };
-        var plan = new Plan { Steps = { kept, new Step { TenantId = 2, Code = ""a"", Label = ""stale"" } } };
-        var dto = new PlanDto { Steps = { new StepDto { TenantId = 1, Code = ""a"", Label = ""new"" }, new StepDto { TenantId = 3, Code = ""a"", Label = ""added"" } } };
+        var kept = new Entry { TenantId = 1, Code = ""a"", Label = ""old"" };
+        var plan = new Plan { Entries = { kept, new Entry { TenantId = 2, Code = ""a"", Label = ""stale"" } } };
+        var dto = new PlanDto { Entries = { new EntryDto { TenantId = 1, Code = ""a"", Label = ""new"" }, new EntryDto { TenantId = 3, Code = ""a"", Label = ""added"" } } };
 
         dto.ToPlan(plan);
 
         return Describe(plan, kept);
     }
-" + DescribeSteps + @"
+" + DescribeEntries + @"
 }
 ");
 
@@ -416,24 +416,24 @@ public static class Scenario
     [Fact]
     public void CompositeKey_WithANullPart_NeverMatches()
     {
-        var output = Run(StepTypes + @"
+        var output = Run(EntryTypes + @"
 [MapTo(typeof(Plan))]
-[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), new[] { nameof(StepDto.TenantId), nameof(StepDto.Code) }, new[] { nameof(Step.TenantId), nameof(Step.Code) }, OnUnmatched = UnmatchedItemBehavior.Keep)]
-public sealed class PlanDto { public List<StepDto> Steps { get; set; } = new(); }
+[MapCollectionKey(typeof(Plan), nameof(Plan.Entries), new[] { nameof(EntryDto.TenantId), nameof(EntryDto.Code) }, new[] { nameof(Entry.TenantId), nameof(Entry.Code) }, OnUnmatched = UnmatchedItemBehavior.Keep)]
+public sealed class PlanDto { public List<EntryDto> Entries { get; set; } = new(); }
 
 public static class Scenario
 {
     public static string Run()
     {
-        var kept = new Step { TenantId = 1, Code = null, Label = ""orphan"" };
-        var plan = new Plan { Steps = { kept } };
-        var dto = new PlanDto { Steps = { new StepDto { TenantId = 1, Code = null, Label = ""fresh"" } } };
+        var kept = new Entry { TenantId = 1, Code = null, Label = ""orphan"" };
+        var plan = new Plan { Entries = { kept } };
+        var dto = new PlanDto { Entries = { new EntryDto { TenantId = 1, Code = null, Label = ""fresh"" } } };
 
         dto.ToPlan(plan);
 
         return Describe(plan, kept);
     }
-" + DescribeSteps + @"
+" + DescribeEntries + @"
 }
 ");
 
@@ -443,16 +443,16 @@ public static class Scenario
     [Fact]
     public void CompositeKey_DuplicateInDestination_ThrowsWithTheWholeKey()
     {
-        var output = Run(StepTypes + @"
+        var output = Run(EntryTypes + @"
 [MapTo(typeof(Plan))]
-[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), new[] { nameof(StepDto.TenantId), nameof(StepDto.Code) }, new[] { nameof(Step.TenantId), nameof(Step.Code) })]
-public sealed class PlanDto { public List<StepDto> Steps { get; set; } = new(); }
+[MapCollectionKey(typeof(Plan), nameof(Plan.Entries), new[] { nameof(EntryDto.TenantId), nameof(EntryDto.Code) }, new[] { nameof(Entry.TenantId), nameof(Entry.Code) })]
+public sealed class PlanDto { public List<EntryDto> Entries { get; set; } = new(); }
 
 public static class Scenario
 {
     public static string Run()
     {
-        var plan = new Plan { Steps = { new Step { TenantId = 1, Code = ""a"" }, new Step { TenantId = 1, Code = ""a"" } } };
+        var plan = new Plan { Entries = { new Entry { TenantId = 1, Code = ""a"" }, new Entry { TenantId = 1, Code = ""a"" } } };
         try
         {
             new PlanDto().ToPlan(plan);
@@ -475,10 +475,10 @@ public static class Scenario
     [InlineData("new[] { \"TenantId\", \"Label\" }, new[] { \"TenantId\", \"TenantId\" }", "isn't implicitly convertible")]
     public void CompositeKey_InvalidKeys_ReportAM031(string keys, string expectedReason)
     {
-        var result = Generate(StepTypes + $@"
+        var result = Generate(EntryTypes + $@"
 [MapTo(typeof(Plan))]
-[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), {keys})]
-public sealed class PlanDto {{ public List<StepDto> Steps {{ get; set; }} = new(); }}
+[MapCollectionKey(typeof(Plan), nameof(Plan.Entries), {keys})]
+public sealed class PlanDto {{ public List<EntryDto> Entries {{ get; set; }} = new(); }}
 ");
 
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM031" && d.GetMessage().Contains(expectedReason));
@@ -487,14 +487,14 @@ public sealed class PlanDto {{ public List<StepDto> Steps {{ get; set; }} = new(
     [Fact]
     public void MatchUsing_MatchesWithTheMethod_EachDestinationItemAtMostOnce()
     {
-        var output = Run(StepTypes + @"
+        var output = Run(EntryTypes + @"
 [MapTo(typeof(Plan))]
-[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), MatchUsing = nameof(IsSameStep))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Entries), MatchUsing = nameof(IsSameEntry))]
 public sealed class PlanDto
 {
-    public List<StepDto> Steps { get; set; } = new();
+    public List<EntryDto> Entries { get; set; } = new();
 
-    internal static bool IsSameStep(StepDto source, Step existing)
+    internal static bool IsSameEntry(EntryDto source, Entry existing)
         => string.Equals(source.Code, existing.Code, StringComparison.OrdinalIgnoreCase);
 }
 
@@ -502,14 +502,14 @@ public static class Scenario
 {
     public static string Run()
     {
-        var kept = new Step { TenantId = 1, Code = ""ABC"", Label = ""old"" };
-        var plan = new Plan { Steps = { kept, new Step { Code = ""gone"", Label = ""stale"" } } };
+        var kept = new Entry { TenantId = 1, Code = ""ABC"", Label = ""old"" };
+        var plan = new Plan { Entries = { kept, new Entry { Code = ""gone"", Label = ""stale"" } } };
         var dto = new PlanDto
         {
-            Steps =
+            Entries =
             {
-                new StepDto { TenantId = 1, Code = ""abc"", Label = ""new"" },
-                new StepDto { TenantId = 2, Code = ""Abc"", Label = ""second"" },
+                new EntryDto { TenantId = 1, Code = ""abc"", Label = ""new"" },
+                new EntryDto { TenantId = 2, Code = ""Abc"", Label = ""second"" },
             }
         };
 
@@ -517,7 +517,7 @@ public static class Scenario
 
         return Describe(plan, kept);
     }
-" + DescribeSteps + @"
+" + DescribeEntries + @"
 }
 ");
 
@@ -527,16 +527,16 @@ public static class Scenario
     [Fact]
     public void MatchUsing_CanTakeTheMappingContext_AndKeepUnmatched()
     {
-        var output = Run(StepTypes + @"
+        var output = Run(EntryTypes + @"
 public sealed class Ctx { public int Tenant { get; set; } }
 
 [MapTo(typeof(Plan), Context = typeof(Ctx))]
-[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), MatchUsing = nameof(IsSameStep), OnUnmatched = UnmatchedItemBehavior.Keep)]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Entries), MatchUsing = nameof(IsSameEntry), OnUnmatched = UnmatchedItemBehavior.Keep)]
 public sealed class PlanDto
 {
-    public List<StepDto> Steps { get; set; } = new();
+    public List<EntryDto> Entries { get; set; } = new();
 
-    internal static bool IsSameStep(StepDto source, Step existing, Ctx context)
+    internal static bool IsSameEntry(EntryDto source, Entry existing, Ctx context)
         => existing.TenantId == context.Tenant && source.Code == existing.Code;
 }
 
@@ -544,15 +544,15 @@ public static class Scenario
 {
     public static string Run()
     {
-        var kept = new Step { TenantId = 7, Code = ""a"", Label = ""old"" };
-        var plan = new Plan { Steps = { kept, new Step { TenantId = 8, Code = ""a"", Label = ""other tenant"" } } };
-        var dto = new PlanDto { Steps = { new StepDto { TenantId = 7, Code = ""a"", Label = ""new"" } } };
+        var kept = new Entry { TenantId = 7, Code = ""a"", Label = ""old"" };
+        var plan = new Plan { Entries = { kept, new Entry { TenantId = 8, Code = ""a"", Label = ""other tenant"" } } };
+        var dto = new PlanDto { Entries = { new EntryDto { TenantId = 7, Code = ""a"", Label = ""new"" } } };
 
         dto.ToPlan(plan, new Ctx { Tenant = 7 });
 
         return Describe(plan, kept);
     }
-" + DescribeSteps + @"
+" + DescribeEntries + @"
 }
 ");
 
@@ -562,26 +562,26 @@ public static class Scenario
     [Fact]
     public void MatchUsing_OnAConfigurationClass_IsLookedUpThere()
     {
-        var output = Run(StepTypes + @"
-public sealed class PlanDto { public List<StepDto> Steps { get; set; } = new(); }
+        var output = Run(EntryTypes + @"
+public sealed class PlanDto { public List<EntryDto> Entries { get; set; } = new(); }
 
 [MapBetween(typeof(PlanDto), typeof(Plan))]
-[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), MatchUsing = nameof(IsSameStep))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Entries), MatchUsing = nameof(IsSameEntry))]
 internal static class PlanMap
 {
-    internal static bool IsSameStep(StepDto source, Step existing) => source.TenantId == existing.TenantId;
+    internal static bool IsSameEntry(EntryDto source, Entry existing) => source.TenantId == existing.TenantId;
 }
 
 public static class Scenario
 {
     public static string Run()
     {
-        var kept = new Step { TenantId = 1, Label = ""old"" };
-        var plan = new Plan { Steps = { kept } };
-        new PlanDto { Steps = { new StepDto { TenantId = 1, Code = ""x"", Label = ""new"" } } }.ToPlan(plan);
+        var kept = new Entry { TenantId = 1, Label = ""old"" };
+        var plan = new Plan { Entries = { kept } };
+        new PlanDto { Entries = { new EntryDto { TenantId = 1, Code = ""x"", Label = ""new"" } } }.ToPlan(plan);
         return Describe(plan, kept);
     }
-" + DescribeSteps + @"
+" + DescribeEntries + @"
 }
 ");
 
@@ -589,18 +589,18 @@ public static class Scenario
     }
 
     [Theory]
-    [InlineData("MatchUsing = \"Missing\"", "no static bool method 'Missing(Sample.StepDto, Sample.Step)'")]
+    [InlineData("MatchUsing = \"Missing\"", "no static bool method 'Missing(Sample.EntryDto, Sample.Entry)'")]
     [InlineData("MatchUsing = nameof(WrongSignature)", "no static bool method 'WrongSignature")]
     [InlineData("OnUnmatched = UnmatchedItemBehavior.Keep", "names no key properties and no MatchUsing method")]
     public void MatchUsing_Invalid_ReportsAM031(string arguments, string expectedReason)
     {
-        var result = Generate(StepTypes + $@"
+        var result = Generate(EntryTypes + $@"
 [MapTo(typeof(Plan))]
-[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), {arguments})]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Entries), {arguments})]
 public sealed class PlanDto
 {{
-    public List<StepDto> Steps {{ get; set; }} = new();
-    internal static bool WrongSignature(StepDto source) => true;
+    public List<EntryDto> Entries {{ get; set; }} = new();
+    internal static bool WrongSignature(EntryDto source) => true;
 }}
 ");
 
@@ -611,13 +611,13 @@ public sealed class PlanDto
     [Fact]
     public void MatchUsing_TogetherWithKeys_ReportsAM031()
     {
-        var result = Generate(StepTypes + @"
+        var result = Generate(EntryTypes + @"
 [MapTo(typeof(Plan))]
-[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), nameof(StepDto.Code), nameof(Step.Code), MatchUsing = nameof(IsSameStep))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Entries), nameof(EntryDto.Code), nameof(Entry.Code), MatchUsing = nameof(IsSameEntry))]
 public sealed class PlanDto
 {
-    public List<StepDto> Steps { get; set; } = new();
-    internal static bool IsSameStep(StepDto source, Step existing) => true;
+    public List<EntryDto> Entries { get; set; } = new();
+    internal static bool IsSameEntry(EntryDto source, Entry existing) => true;
 }
 ");
 
@@ -627,17 +627,17 @@ public sealed class PlanDto
     [Fact]
     public void MatchUsing_PrivateMethod_ReportsAM038()
     {
-        var result = Generate(StepTypes + @"
+        var result = Generate(EntryTypes + @"
 [MapTo(typeof(Plan))]
-[MapCollectionKey(typeof(Plan), nameof(Plan.Steps), MatchUsing = nameof(IsSameStep))]
+[MapCollectionKey(typeof(Plan), nameof(Plan.Entries), MatchUsing = nameof(IsSameEntry))]
 public sealed class PlanDto
 {
-    public List<StepDto> Steps { get; set; } = new();
-    private static bool IsSameStep(StepDto source, Step existing) => true;
+    public List<EntryDto> Entries { get; set; } = new();
+    private static bool IsSameEntry(EntryDto source, Entry existing) => true;
 }
 ");
 
-        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM038" && d.GetMessage().Contains("IsSameStep"));
+        Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM038" && d.GetMessage().Contains("IsSameEntry"));
         Assert.Empty(result.CompilationDiagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
     }
 
@@ -660,5 +660,158 @@ public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new();
 public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
 ");
         Assert.Contains(duplicate.GeneratorDiagnostics, d => d.Id == "AM017" && d.GetMessage().Contains("[MapCollectionKey]"));
+    }
+
+    private const string NullSourceScenario = @"
+public sealed class Board { public List<Rule>? Rules { get; set; } = new(); }
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var rules = new List<Rule> { new Rule { Id = 1 }, new Rule { Id = 2 } };
+        var entity = new Board { Rules = rules };
+        new BoardDto { Rules = null }.ToBoard(entity);
+
+        var empty = new Board { Rules = null };
+        new BoardDto { Rules = null }.ToBoard(empty);
+
+        return $""{ReferenceEquals(entity.Rules, rules)}:{entity.Rules!.Count}:{(empty.Rules is null ? ""null"" : ""set"")}"";
+    }
+}
+";
+
+    [Theory]
+    [InlineData("nameof(RuleDto.Id), nameof(Rule.Id), OnNullSource = NullSourceBehavior.TreatAsEmpty", "True:0:null")]
+    [InlineData("MatchUsing = nameof(BoardDto.Same), OnNullSource = NullSourceBehavior.TreatAsEmpty", "True:0:null")]
+    [InlineData("nameof(RuleDto.Id), nameof(Rule.Id), OnNullSource = NullSourceBehavior.TreatAsEmpty, OnUnmatched = UnmatchedItemBehavior.Keep", "True:2:null")]
+    [InlineData("nameof(RuleDto.Id), nameof(Rule.Id)", "True:2:null")]
+    public void NullSourceCollection_FollowsOnNullSource(string keyArguments, string expected)
+    {
+        var output = Run(Types + $@"
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), {keyArguments})]
+public sealed class BoardDto
+{{
+    public List<RuleDto>? Rules {{ get; set; }}
+    internal static bool Same(RuleDto source, Rule existing) => source.Id == existing.Id;
+}}
+" + NullSourceScenario);
+
+        Assert.Equal(expected, output);
+    }
+
+    [Fact]
+    public void OnNullSourceTreatAsEmpty_WinsOverSkipNullSourceValues()
+    {
+        var output = Run(Types + @"
+[MapTo(typeof(Board), SkipNullSourceValues = true)]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id), OnNullSource = NullSourceBehavior.TreatAsEmpty)]
+public sealed class BoardDto { public List<RuleDto>? Rules { get; set; } }
+" + NullSourceScenario);
+
+        Assert.Equal("True:0:null", output);
+    }
+
+    [Fact]
+    public void OnNullSourceTreatAsEmpty_WithNonNullableSourceAndAnUnmatchedNullAtRuntime_ClearsInsteadOfThrowing()
+    {
+        var output = Run(Types + @"
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id), OnNullSource = NullSourceBehavior.TreatAsEmpty)]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+" + NullSourceScenario.Replace("new BoardDto { Rules = null }", "new BoardDto { Rules = null! }"));
+
+        Assert.Equal("True:0:null", output);
+    }
+
+    private const string DuplicateScenario = @"
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var a = new Rule { Id = 0, Name = ""a"" };
+        var b = new Rule { Id = 0, Name = ""b"" };
+        var c = new Rule { Id = 5, Name = ""c"" };
+        var d = new Rule { Id = 5, Name = ""d"" };
+        var entity = new Board { Rules = { a, b, c, d } };
+        var dto = new BoardDto
+        {
+            Rules =
+            {
+                new RuleDto { Id = 5, Name = ""x"" },
+                new RuleDto { Id = 0, Name = ""y"" },
+                new RuleDto { Id = 0, Name = ""z"" },
+                new RuleDto { Id = 0, Name = ""w"" },
+            }
+        };
+
+        dto.ToBoard(entity);
+
+        string Which(Rule r) => ReferenceEquals(r, a) ? ""a"" : ReferenceEquals(r, b) ? ""b"" : ReferenceEquals(r, c) ? ""c"" : ReferenceEquals(r, d) ? ""d"" : ""new"";
+        return string.Join("","", entity.Rules.Select(r => $""{Which(r)}={r.Id}:{r.Name}""));
+    }
+}
+";
+
+    [Theory]
+    [InlineData("nameof(RuleDto.Id), nameof(Rule.Id), DuplicateKeys = DuplicateKeyBehavior.MatchInOrder")]
+    [InlineData("MatchUsing = nameof(BoardDto.Same)")]
+    public void DuplicateKeys_MatchInCollectionOrder_KeepRetainedOrder_AndAppendNewItems(string keyArguments)
+    {
+        var output = Run(Types + $@"
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), {keyArguments})]
+public sealed class BoardDto
+{{
+    public List<RuleDto> Rules {{ get; set; }} = new();
+    internal static bool Same(RuleDto source, Rule existing) => source.Id == existing.Id;
+}}
+" + DuplicateScenario);
+
+        Assert.Equal("a=0:y,b=0:z,c=5:x,new=0:w", output);
+    }
+
+    [Fact]
+    public void DuplicateDestinationKeys_ThrowByDefault()
+    {
+        var output = Run(Types + @"
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto> Rules { get; set; } = new(); }
+" + DuplicateScenario.Replace("dto.ToBoard(entity);", "try { dto.ToBoard(entity); } catch (InvalidOperationException ex) { return ex.Message; }"));
+
+        Assert.Equal("Duplicate key '0' in destination collection 'Rules'.", output);
+    }
+
+    [Fact]
+    public void NullSourceElement_ThrowsNullReferenceException()
+    {
+        var output = Run(Types + @"
+[MapTo(typeof(Board))]
+[MapCollectionKey(typeof(Board), nameof(Board.Rules), nameof(RuleDto.Id), nameof(Rule.Id))]
+public sealed class BoardDto { public List<RuleDto?> Rules { get; set; } = new(); }
+public sealed class Board { public List<Rule> Rules { get; set; } = new(); }
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        try
+        {
+            new BoardDto { Rules = { null } }.ToBoard(new Board());
+            return ""mapped"";
+        }
+        catch (NullReferenceException)
+        {
+            return ""null reference"";
+        }
+    }
+}
+");
+
+        Assert.Equal("null reference", output);
     }
 }
