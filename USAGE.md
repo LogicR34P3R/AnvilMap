@@ -552,6 +552,10 @@ Other details:
   (`List<T>`, `ICollection<T>`, `HashSet<T>`, `ObservableCollection<T>`; not arrays,
   `IEnumerable<T>` or `ImmutableArray<T>`), and the property must have a setter. Anything that
   doesn't fit is reported as `AM031`.
+- Keyed collections nest to any depth. Each matched item is updated through its own two-argument
+  overload, so its own keyed collections are updated in place too, and a `[MapCondition]` that
+  takes the destination receives that matched item. The mapping context is passed down unchanged;
+  per-item state comes from the matched item, not from a separate context per item.
 - Projections are unaffected: `.ProjectTo{Dest}()` always builds new instances.
 - Not carried over to a `GenerateReverse` mapping. Declare a separate `[MapCollectionKey]` on the
   destination type if the reverse direction needs one.

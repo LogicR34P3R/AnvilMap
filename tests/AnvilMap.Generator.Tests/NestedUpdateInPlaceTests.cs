@@ -205,4 +205,81 @@ public sealed class Shape { public Point Origin { get; set; } }
         GeneratorTestHelper.AssertNoUnexpectedErrors(result);
         Assert.Contains(result.GeneratorDiagnostics, d => d.Id == "AM032" && d.GetMessage().Contains("value type"));
     }
+
+    [Fact]
+    public void KeyedUpdatesThreeLevelsDeep_GiveEachItemItsOwnMatchedInstance_WithOneSharedContext()
+    {
+        var output = Run(@"
+using System.Collections.Generic;
+using System.Linq;
+using AnvilMap;
+
+namespace Sample;
+
+public sealed class Ctx
+{
+    public List<(int SourceId, Option? Existing)> Seen { get; } = new();
+}
+
+[MapTo(typeof(Range), Context = typeof(Ctx))]
+public sealed class RangeModel { public int Id { get; set; } public int From { get; set; } }
+public sealed class Range { public int Id { get; set; } public int From { get; set; } public string Note { get; set; } = """"; }
+
+[MapTo(typeof(Option), Context = typeof(Ctx))]
+[MapCollectionKey(typeof(Option), nameof(Option.Ranges), nameof(RangeModel.Id), nameof(Range.Id))]
+[MapCondition(typeof(Option), nameof(Option.Label), nameof(Record))]
+public sealed class OptionModel
+{
+    public int Id { get; set; }
+    public string Label { get; set; } = """";
+    public List<RangeModel> Ranges { get; set; } = new();
+
+    public static bool Record(OptionModel source, Option? existing, Ctx context)
+    {
+        context.Seen.Add((source.Id, existing));
+        return true;
+    }
+}
+public sealed class Option { public int Id { get; set; } public string Label { get; set; } = """"; public List<Range> Ranges { get; set; } = new(); }
+
+[MapTo(typeof(Node), Context = typeof(Ctx))]
+[MapCollectionKey(typeof(Node), nameof(Node.Options), nameof(OptionModel.Id), nameof(Option.Id))]
+public sealed class NodeModel { public int Id { get; set; } public List<OptionModel> Options { get; set; } = new(); }
+public sealed class Node { public int Id { get; set; } public List<Option> Options { get; set; } = new(); }
+
+[MapTo(typeof(Tree), Context = typeof(Ctx))]
+[MapCollectionKey(typeof(Tree), nameof(Tree.Nodes), nameof(NodeModel.Id), nameof(Node.Id))]
+public sealed class TreeModel { public List<NodeModel> Nodes { get; set; } = new(); }
+public sealed class Tree { public List<Node> Nodes { get; set; } = new(); }
+
+public static class Scenario
+{
+    public static string Run()
+    {
+        var range = new Range { Id = 1, From = 1, Note = ""kept"" };
+        var first = new Option { Id = 10, Ranges = { range } };
+        var second = new Option { Id = 20 };
+        var firstRanges = first.Ranges;
+        var tree = new Tree { Nodes = { new Node { Id = 1, Options = { first } }, new Node { Id = 2, Options = { second } } } };
+
+        var model = new TreeModel
+        {
+            Nodes =
+            {
+                new NodeModel { Id = 1, Options = { new OptionModel { Id = 10, Label = ""a"", Ranges = { new RangeModel { Id = 1, From = 5 }, new RangeModel { Id = 2, From = 6 } } } } },
+                new NodeModel { Id = 2, Options = { new OptionModel { Id = 20, Label = ""b"" }, new OptionModel { Id = 30, Label = ""c"" } } },
+            },
+        };
+
+        var context = new Ctx();
+        model.ToTree(tree, context);
+
+        var seen = string.Join("","", context.Seen.Select(s => $""{s.SourceId}:{(ReferenceEquals(s.Existing, first) ? ""first"" : ReferenceEquals(s.Existing, second) ? ""second"" : ""fresh"")}""));
+        return $""{seen}|{ReferenceEquals(first.Ranges, firstRanges)}:{ReferenceEquals(first.Ranges[0], range)}:{range.From}:{range.Note}:{first.Ranges.Count}|{first.Label}{second.Label}"";
+    }
+}
+");
+
+        Assert.Equal("10:first,20:second,30:fresh|True:True:5:kept:2|ab", output);
+    }
 }
