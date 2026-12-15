@@ -37,6 +37,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AnvilMap.ProjectionTranslat
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AnvilMap.SqlServerProjectionTests", "tests\AnvilMap.SqlServerProjectionTests\AnvilMap.SqlServerProjectionTests.csproj", "{D5F7B421-92BE-47D7-9B42-5BDE2E83D99F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AnvilMap.Benchmarks.Generator", "benchmarks\AnvilMap.Benchmarks.Generator\AnvilMap.Benchmarks.Generator.csproj", "{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -203,6 +205,18 @@ Global
 		{D5F7B421-92BE-47D7-9B42-5BDE2E83D99F}.Release|x64.Build.0 = Release|Any CPU
 		{D5F7B421-92BE-47D7-9B42-5BDE2E83D99F}.Release|x86.ActiveCfg = Release|Any CPU
 		{D5F7B421-92BE-47D7-9B42-5BDE2E83D99F}.Release|x86.Build.0 = Release|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Debug|x64.Build.0 = Debug|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Debug|x86.Build.0 = Debug|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Release|x64.ActiveCfg = Release|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Release|x64.Build.0 = Release|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Release|x86.ActiveCfg = Release|Any CPU
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -221,5 +235,6 @@ Global
 		{E3C027D4-89FE-4968-B050-A0528DF34D56} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{473FCE17-D0A9-4F16-BD43-FC5A7B346149} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{D5F7B421-92BE-47D7-9B42-5BDE2E83D99F} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{69BD30AE-B757-47CA-BE0D-DACCE9A9595D} = {70FCA08C-1969-4090-8D3A-6C9787A817FC}
 	EndGlobalSection
 EndGlobal
