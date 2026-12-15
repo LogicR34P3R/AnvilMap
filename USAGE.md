@@ -1197,6 +1197,48 @@ The property's type has to convert implicitly to the parameter's (`int` to `int?
 constructor with the most parameters that can all be matched is used. When none can, AM006 names
 the first parameter that couldn't be matched, and why.
 
+### Building the destination with a factory (`[MapFactory]`)
+
+When no constructor can be matched (a parameter has no corresponding property, or its argument is
+computed from several source members), name a static factory method instead:
+
+```csharp
+[MapTo(typeof(ExternalItem))]
+[MapFactory(typeof(ExternalItem), nameof(Create))]
+public sealed class Item
+{
+    public string Name { get; set; } = "";
+    public int Size { get; set; }
+    public string Label { get; set; } = "";
+
+    public static ExternalItem Create(Item source)
+        => new ExternalItem(source.Name, source.Size == 0 ? null : source.Size);
+}
+```
+
+The generated `ToExternalItem()` calls `Item.Create(source)` and then maps the destination's
+settable properties as usual (`Label` here), honoring `[MapProperty]`, `[MapUsing]`,
+`[MapCondition]` and `[MapIgnore]`. `[MapIgnore]` a settable property the factory sets itself.
+
+- The signature is `static TDestination Method(TSource source)`, or with the mapping's context as a
+  second parameter. It's declared on the type carrying the mapping attribute (the configuration
+  class for `[MapBetween]`), so the destination never needs an attribute. It may return a type
+  derived from the destination.
+- Get-only, `init`-only and `required` properties are left to the factory: they're not mapped and
+  not reported as unmapped. The compiler already makes the factory set `required` members.
+- There's no two-argument `To{Dest}(source, destination)` overload (`AM008`): the factory only
+  creates instances. Nested properties, collections, `[MapInclude]`, the dispatcher and `IMapper`
+  use the one-argument method like any other.
+- A factory that can't be found or called is reported as `AM049`, and the mapping falls back to the
+  destination's constructor.
+
+By default the mapping has no SQL projection (`AM050`), and a projection that nests it leaves that
+property out (`AM048`). To project it, set `InlineInProjection = true` on a factory whose body is a
+single `new TDestination(...)` expression (optionally with an object initializer); its body is
+spliced into the projection and the remaining properties are added to the initializer. When the
+factory itself can't be translated (or takes the context), name a context-free one with
+`ProjectUsing = nameof(CreateForQuery)`, which is inlined the same way.
+
 ## Guarding against cyclic object graphs
 
 If a type maps into itself somewhere in its own graph (e.g. `Category.Parent`/`Children` both
@@ -1306,7 +1348,7 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM005 | Info | A `[MapCondition]`-gated property was left out of the SQL projection (still honored by the imperative mapper); set `IncludeInProjection` to keep it. |
 | AM006 | Warning | The destination has no usable constructor (no parameterless constructor, and no constructor whose parameters all resolve to mapped, unconditioned properties) — the mapping was skipped entirely. The message names the first parameter that couldn't be matched. |
 | AM007 | Warning | `[MapCondition]` on an `init`-only destination property isn't supported — the property was left out. |
-| AM008 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because the destination has `init`-only properties or is built through a constructor (e.g. a positional record). |
+| AM008 | Info | The two-argument `To{Dest}(source, destination)` overload was omitted because the destination has `init`-only properties or is built through a constructor (e.g. a positional record) or a `[MapFactory]` method. |
 | AM009 | Error | `[MapUsing]` references a method that doesn't exist or has the wrong signature/return type. |
 | AM010 | Warning | A destination property's name matched more than one valid naming-convention-flattening path — left unmapped rather than guessed. Add a `[MapProperty]` naming the specific dotted path (e.g. `"HomeAddress.City"`) to state which one. |
 | AM011 | Warning | The same source/destination pair was declared more than once (`[MapTo]` and/or `[MapFrom]`, including a `GenerateReverse`-implied pair colliding with an explicit declaration). Only the last one encountered is used. |
@@ -1345,7 +1387,9 @@ The generator reports build-time diagnostics instead of failing silently or thro
 | AM045 | Error | A property is left out of the SQL projection of a mapping with `StrictProjection` (or `AnvilMapStrictProjection`) set, for one of the reasons `AM005`, `AM022`, `AM023`, `AM034`, `AM040` and `AM048` describe. Reported instead of that diagnostic, once per property, at the strict mapping's attribute. See "Strict projections". |
 | AM046 | Error | No SQL projection could be generated for a strict mapping (a cyclic graph, `AM002`, a polymorphic mapping, `AM028`, or a required property a projection can't set, `AM047`). |
 | AM047 | Warning | No SQL projection was generated because a `required` destination property can't be set in one (for one of the reasons `AM005`, `AM022`, `AM023`, `AM034`, `AM040` describe, or because its own mapping has no projection). A projection without it wouldn't compile (`CS9035`); the in-memory mapping still sets it. Give the property a projectable value (e.g. `[MapUsing]` with `ProjectUsing`), or remove `required`. |
-| AM048 | Info | A nested or collection property is left out of the SQL projection because its own mapping has no projection (`AM047`). The in-memory mapper still maps it. |
+| AM048 | Info | A nested or collection property is left out of the SQL projection because its own mapping has no projection (`AM047` or `AM050`). The in-memory mapper still maps it. |
+| AM049 | Error | A `[MapFactory]` method can't be used: no static method with the expected signature, or it's private or protected. The factory is ignored and the mapping falls back to the destination's constructor. |
+| AM050 | Info | A `[MapFactory]` mapping has no SQL projection, because the factory isn't inlined (`InlineInProjection` or `ProjectUsing`), takes the context, or isn't a single `new T(...)` expression. |
 
 AM001, AM004, and AM009 have one-click IDE code fixes, included automatically alongside the
 generator itself — no separate package reference needed.

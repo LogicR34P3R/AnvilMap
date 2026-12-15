@@ -37,7 +37,8 @@ internal sealed record MappingDeclaration(
     string? CustomReverseMethodName = null,
     bool ReplaceOnTypeMismatch = false,
     bool? StrictProjection = null,
-    Location? AttributeLocation = null)
+    Location? AttributeLocation = null,
+    ExplicitFactoryMapping? ExplicitFactory = null)
 {
     public string MethodName => CustomMethodName ?? "To" + Destination.SimpleName;
 
@@ -64,6 +65,7 @@ internal sealed record MappingDeclaration(
         && ReplaceOnTypeMismatch == other.ReplaceOnTypeMismatch
         && StrictProjection == other.StrictProjection
         && Equals(AttributeLocation, other.AttributeLocation)
+        && Equals(ExplicitFactory, other.ExplicitFactory)
         && ExplicitProperties.SequenceEqual(other.ExplicitProperties)
         && ExplicitConditions.SequenceEqual(other.ExplicitConditions)
         && ExplicitConverters.SequenceEqual(other.ExplicitConverters)
@@ -94,7 +96,8 @@ internal sealed record MappingDeclaration(
             CustomReverseMethodName,
             ReplaceOnTypeMismatch,
             StrictProjection,
-            AttributeLocation);
+            AttributeLocation,
+            ExplicitFactory);
 
     // Declares each field's reversal behavior next to the record itself, so a future field
     // addition has to be a visible, greppable decision here rather than a silent gap in
@@ -126,5 +129,6 @@ internal sealed record MappingDeclaration(
         ExplicitIgnores = Array.Empty<string>(),
         CustomMethodName = CustomReverseMethodName,
         CustomReverseMethodName = null,
+        ExplicitFactory = null,
     };
 }

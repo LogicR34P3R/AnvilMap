@@ -57,7 +57,8 @@ internal static partial class MappingResolver
             .ToDictionary(p => p.Name);
 
         var properties = new List<PropertyMappingModel>();
-        var constructorOnlyCandidates = ConstructorOnlyCandidates(destination);
+        var factory = ResolveFactory(compilation, declaration, report);
+        var constructorOnlyCandidates = factory is null ? ConstructorOnlyCandidates(destination) : new HashSet<string>();
 
         // Tries each strategy in order: [MapUsing] converter, name match, kind resolution,
         // then [MapCondition] gate. Unmatched properties are reported (AM001/AM003/AM004/
@@ -72,6 +73,11 @@ internal static partial class MappingResolver
             }
 
             visitedDestinationProperties.Add(destinationProperty.Name);
+
+            if (factory is not null && (IsInitOnlyOrGetOnly(destinationProperty) || destinationProperty.IsRequired))
+            {
+                continue;
+            }
             var owner = configuration.OwnerOf(destinationProperty.Name, declaration);
 
             var mapIgnoreAttributes = destinationProperty.GetAttributes()
@@ -435,7 +441,7 @@ internal static partial class MappingResolver
                 continue;
             }
 
-            if (destinationProperty.IsRequired && !mappedPropertyNames.Contains(destinationProperty.Name))
+            if (factory is null && destinationProperty.IsRequired && !mappedPropertyNames.Contains(destinationProperty.Name))
             {
                 report?.Invoke(Diagnostic.Create(
                     Diagnostics.RequiredPropertyUnmapped,
@@ -455,7 +461,7 @@ internal static partial class MappingResolver
         // No parameterless constructor (e.g. a positional record): try to find a constructor
         // whose parameters all correspond to properties already resolved above, so
         // MappingEmitter can build `new Dest(args...)` instead of skipping the mapping (AM006).
-        var (constructorParameterProperties, constructorMismatchReason) = hasParameterlessConstructor || destinationIsAbstract
+        var (constructorParameterProperties, constructorMismatchReason) = hasParameterlessConstructor || destinationIsAbstract || factory is not null
             ? (null, null)
             : TryMatchConstructor(compilation, destination, properties);
 
@@ -478,6 +484,7 @@ internal static partial class MappingResolver
             declaration.ReplaceOnTypeMismatch,
             StrictProjection: declaration.StrictProjection,
             ConstructorMismatchReason: constructorMismatchReason,
+            Factory: factory,
             Location: declaration.AttributeLocation is { SourceTree: { } attributeTree } attributeLocation && compilation.ContainsSyntaxTree(attributeTree) ? attributeLocation : null);
     }
 

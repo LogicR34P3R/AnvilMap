@@ -28,7 +28,7 @@ internal static partial class MappingEmitter
             report?.Invoke(new ProjectionGap(
                 mapping,
                 null,
-                Diagnostics.RequiredPropertyNotProjectable,
+                mapping.Factory is { ProjectionTemplate: null } ? Diagnostics.FactoryProjectionNotGenerated : Diagnostics.RequiredPropertyNotProjectable,
                 new object[] { mapping.Source.DisplayName, mapping.Destination.DisplayName, unprojectableReason },
                 unprojectableReason));
             return;
@@ -280,6 +280,11 @@ internal static partial class MappingEmitter
             destinationTypesUsingBind.Add(mapping.Destination.FullyQualifiedName);
         }
 
+        if (mapping.Factory is not null)
+        {
+            return BuildFactoryProjection(mapping, mapping.Factory, sourceExpr, assignments, destinationTypesUsingBind);
+        }
+
         if (constructorSet is null)
         {
             return $"new {mapping.Destination.FullyQualifiedName} {{ {string.Join(", ", assignments)} }}";
@@ -299,6 +304,40 @@ internal static partial class MappingEmitter
 
         var constructorCall = $"new {mapping.Destination.FullyQualifiedName}({string.Join(", ", constructorArgs)})";
         return assignments.Count > 0 ? $"{constructorCall} {{ {string.Join(", ", assignments)} }}" : constructorCall;
+    }
+
+    private static string? BuildFactoryProjection(
+        MappingModel mapping,
+        FactoryModel factory,
+        string sourceExpr,
+        List<string> assignments,
+        HashSet<string> destinationTypesUsingBind)
+    {
+        if (factory.ProjectionTemplate is null)
+        {
+            return null;
+        }
+
+        var created = factory.ProjectionTemplate.Replace(MappingResolver.InlineConverterSourcePlaceholder, $"({sourceExpr})");
+
+        if (factory.ProjectionTemplateHasInitializer)
+        {
+            destinationTypesUsingBind.Add(mapping.Destination.FullyQualifiedName);
+        }
+
+        if (assignments.Count == 0)
+        {
+            return created;
+        }
+
+        if (!factory.ProjectionTemplateHasInitializer)
+        {
+            return $"{created} {{ {string.Join(", ", assignments)} }}";
+        }
+
+        var beforeClose = created.Substring(0, created.LastIndexOf('}')).TrimEnd();
+        var separator = beforeClose.EndsWith("{") ? " " : ", ";
+        return $"{beforeClose}{separator}{string.Join(", ", assignments)} }}";
     }
 
     private static string? NullGuarded(PropertyMappingModel property, string sourceValue, string? projection, bool useNullableReferenceTypes)
@@ -558,6 +597,11 @@ internal static partial class MappingEmitter
         MappingModel mapping,
         IReadOnlyDictionary<(string Source, string Destination), string> unprojectable)
     {
+        if (mapping.Factory is { ProjectionTemplate: null } factory)
+        {
+            return factory.ProjectionFailureReason ?? "it's built by a [MapFactory] method that can't be inlined";
+        }
+
         foreach (var property in mapping.Properties)
         {
             if (property.DestinationIsRequired && StaticPropertyGap(mapping, property, unprojectable) is { } gap)

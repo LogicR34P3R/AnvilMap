@@ -38,7 +38,8 @@ internal static partial class MappingEmitter
             // No parameterless constructor + no matched constructor (see
             // MappingResolver.TryMatchConstructor) can't be built at all - skipped rather than
             // emitting code that won't compile.
-            if (!mapping.DestinationHasParameterlessConstructor &&
+            if (mapping.Factory is null &&
+                !mapping.DestinationHasParameterlessConstructor &&
                 mapping.ConstructorParameterProperties is null &&
                 !(mapping.DestinationIsAbstract && mapping.IsPolymorphic))
             {

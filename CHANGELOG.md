@@ -15,6 +15,11 @@ All notable changes to this project are documented here. Format based on
 - `[MapCollectionKey(..., DuplicateKeys = DuplicateKeyBehavior.MatchInOrder)]`: duplicate keys on
   either side are matched in collection order, each existing item at most once, instead of
   throwing. Same result as an equivalent `MatchUsing`, with a dictionary lookup.
+- `[MapFactory(typeof(Dest), nameof(Create))]`: build the destination with a static factory method
+  (optionally taking the context) instead of a constructor, for types such as external SDK types
+  whose constructor can't be matched. Settable properties are still mapped after it. The SQL
+  projection inlines the factory with `InlineInProjection = true`, or another factory named in
+  `ProjectUsing`. New diagnostics AM049 (unusable factory) and AM050 (no projection).
 
 ### Changed
 
@@ -35,6 +40,10 @@ All notable changes to this project are documented here. Format based on
   CS9035. That mapping gets no projection, reported by the new warning AM047 (AM046 under
   `StrictProjection`); a projection that nests it leaves the property out (new Info AM048), or is
   itself skipped when that property is required too. The in-memory mapping is unchanged.
+- `[MapUsing(InlineInProjection = true)]` on a converter whose body creates an object with an
+  initializer (`new Span { From = source.Start }`) crashed the generator or qualified the
+  initializer's member names; the type is now qualified as a type and the member names are left
+  alone.
 
 ## [3.0.1] - 2026-12-14
 

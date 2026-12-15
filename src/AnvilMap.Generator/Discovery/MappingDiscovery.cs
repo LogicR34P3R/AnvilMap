@@ -58,6 +58,10 @@ internal static class MappingDiscovery
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapUsingAttribute)
             .ToArray();
 
+        var mapFactoryAttributes = declaringSymbol.GetAttributes()
+            .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapFactoryAttribute)
+            .ToArray();
+
         var mapDefaultAttributes = declaringSymbol.GetAttributes()
             .Where(a => a.AttributeClass?.ToDisplayString() == GeneratorConstants.MapDefaultAttribute)
             .ToArray();
@@ -95,6 +99,7 @@ internal static class MappingDiscovery
             var explicitConditions = ExtractMatching(mapConditionAttributes, otherSide, TryCreateConditionMapping);
             var explicitConverters = ExtractMatching(mapUsingAttributes, otherSide, TryCreateConverterMapping);
             var explicitDefaults = ExtractMatching(mapDefaultAttributes, otherSide, TryCreateDefaultMapping);
+            var explicitFactory = ExtractMatching(mapFactoryAttributes, otherSide, TryCreateFactoryMapping, 2).FirstOrDefault();
             var explicitIncludes = ExtractMatching(mapIncludeAttributes, otherSide, TryCreateIncludeMapping);
             var explicitCollectionKeys = ExtractMatching(mapCollectionKeyAttributes, otherSide, TryCreateCollectionKeyMapping, 2, 4);
             var explicitIgnores = ExtractMatching(mapIgnorePropertyAttributes, otherSide, a => a.ConstructorArguments[1].Value as string, 2);
@@ -158,7 +163,8 @@ internal static class MappingDiscovery
                 reverseMethodName,
                 replaceOnTypeMismatch,
                 strictProjection,
-                mapAttribute.ApplicationSyntaxReference?.GetSyntax().GetLocation()));
+                mapAttribute.ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+                explicitFactory));
         }
 
         return result.ToImmutable();
@@ -267,6 +273,23 @@ internal static class MappingDiscovery
                 inlineInProjection,
                 attribute.NamedArguments.FirstOrDefault(x => x.Key == "ProjectUsing").Value.Value as string)
             : null;
+    }
+
+    private static ExplicitFactoryMapping? TryCreateFactoryMapping(AttributeData attribute)
+    {
+        var factoryMethod = attribute.ConstructorArguments[1].Value?.ToString();
+
+        var inlineInProjection = attribute.NamedArguments
+            .FirstOrDefault(x => x.Key == "InlineInProjection")
+            .Value.Value as bool? ?? false;
+
+        var projectUsing = attribute.NamedArguments
+            .FirstOrDefault(x => x.Key == "ProjectUsing")
+            .Value.Value as string;
+
+        return string.IsNullOrWhiteSpace(factoryMethod)
+            ? null
+            : new ExplicitFactoryMapping(factoryMethod!, inlineInProjection, string.IsNullOrWhiteSpace(projectUsing) ? null : projectUsing);
     }
 
     private static ExplicitDefaultMapping? TryCreateDefaultMapping(AttributeData attribute)

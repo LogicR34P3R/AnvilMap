@@ -82,7 +82,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor TwoArgMapperOmittedInitOnly = new(
         id: "AM008",
         title: "Two-argument mapper omitted for a destination that can't be populated after construction",
-        messageFormat: "The two-argument '{2}(source, destination)' overload (and the IMapper .Map(source, destination) overload) were omitted for '{0}' -> '{1}' because the destination has init-only properties or is built through a constructor, so its mapped values can't be assigned into an existing instance. Use '{2}(source)' or Map<TDestination>(source) instead.",
+        messageFormat: "The two-argument '{2}(source, destination)' overload (and the IMapper .Map(source, destination) overload) were omitted for '{0}' -> '{1}' because the destination has init-only properties or is built through a constructor or a [MapFactory] method, so its mapped values can't be assigned into an existing instance. Use '{2}(source)' or Map<TDestination>(source) instead.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);
@@ -385,7 +385,23 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor CalledMappingHasNoProjection = new(
         id: "AM048",
         title: "Property excluded from SQL projection because its mapping has no projection",
-        messageFormat: "Property '{0}' on '{1}' -> '{2}' is left out of the SQL projection because its mapping '{3}' -> '{4}' has no SQL projection (see AM047). The imperative mapper still maps it.",
+        messageFormat: "Property '{0}' on '{1}' -> '{2}' is left out of the SQL projection because its mapping '{3}' -> '{4}' has no SQL projection (see its AM047 or AM050). The imperative mapper still maps it.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MapFactoryIgnored = new(
+        id: "AM049",
+        title: "[MapFactory] method can't be used",
+        messageFormat: "The [MapFactory] for '{0}' -> '{1}' was ignored: {2}. The mapping falls back to the destination's constructor.",
+        category: "AnvilMap",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor FactoryProjectionNotGenerated = new(
+        id: "AM050",
+        title: "SQL projection not generated for a [MapFactory] mapping",
+        messageFormat: "No SQL projection was generated for '{0}' -> '{1}': {2}. The in-memory mapping is unaffected.",
         category: "AnvilMap",
         defaultSeverity: DiagnosticSeverity.Info,
         isEnabledByDefault: true);

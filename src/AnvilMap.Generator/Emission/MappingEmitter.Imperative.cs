@@ -46,6 +46,12 @@ internal static partial class MappingEmitter
             return;
         }
 
+        if (mapping.Factory is not null)
+        {
+            EmitFactoryMapping(writer, mapping, source, destination, methodName, oneArgSummary, useNullableReferenceTypes, report);
+            return;
+        }
+
         if (mapping.ConstructorParameterProperties is { Count: > 0 } constructorProperties)
         {
             EmitConstructorBasedMapping(writer, mapping, constructorProperties, source, destination, methodName, capabilities, report);
@@ -129,6 +135,38 @@ internal static partial class MappingEmitter
 
         writer.WriteLine();
     }
+
+    private static void EmitFactoryMapping(
+        CodeWriter writer,
+        MappingModel mapping,
+        string source,
+        string destination,
+        string methodName,
+        string oneArgSummary,
+        bool useNullableReferenceTypes,
+        System.Action<Diagnostic>? report)
+    {
+        report?.Invoke(Diagnostic.Create(
+            Diagnostics.TwoArgMapperOmittedInitOnly,
+            Location.None,
+            mapping.Source.DisplayName,
+            mapping.Destination.DisplayName,
+            methodName));
+
+        writer.Summary(oneArgSummary);
+        writer.WriteLine($"public static {destination} {methodName}(this {source} source{ContextParameter(mapping)})");
+        using (writer.Block())
+        {
+            writer.WriteLine($"var destination = {FactoryCall(mapping)};");
+            EmitAssignments(writer, mapping.Properties, useNullableReferenceTypes);
+            writer.WriteLine("return destination;");
+        }
+
+        writer.WriteLine();
+    }
+
+    private static string FactoryCall(MappingModel mapping)
+        => $"{mapping.Factory!.MethodHost.FullyQualifiedName}.{mapping.Factory.MethodName}(source{(mapping.Factory.AcceptsContext ? ", context" : "")})";
 
     private static (string OneArg, string TwoArg) BuildMappingSummaries(MappingModel mapping)
     {
@@ -385,7 +423,12 @@ internal static partial class MappingEmitter
         string construction;
         List<PropertyMappingModel> remainingProperties;
 
-        if (mapping.ConstructorParameterProperties is { Count: > 0 } constructorProperties)
+        if (mapping.Factory is not null)
+        {
+            construction = FactoryCall(mapping);
+            remainingProperties = mapping.Properties.ToList();
+        }
+        else if (mapping.ConstructorParameterProperties is { Count: > 0 } constructorProperties)
         {
             (construction, remainingProperties) = BuildConstructorBasedConstruction(
                 mapping, constructorProperties, destination, useNullableReferenceTypes, report);
